@@ -1,33 +1,34 @@
-# Fiche projet : Aria {{NOM}}
+# Fiche projet : Aria Portail
 
 Ce que cette appli a de propre. À relire avant toute modification, et à tenir à
 jour quand l'appli change.
 
 | | |
 | --- | --- |
-| Nom | Aria {{NOM}} (dépôt et exe : `Aria-{{NOM}}`) |
-| Promesse | {{PROMESSE}} |
-| Topics GitHub | aucun, sauf mention ici : à renseigner (les sujets propres à l'appli, en minuscules entre accents graves, comme `markdown` `editeur` ; `tools\vitrine.ps1` y ajoute ceux du socle) |
-| Capture du README | à renseigner : la page montrée dans `docs/capture.png`, les données à flouter, le document ou les données de démonstration |
-| Symbole de la cartouche | {{SYMBOLE}} (`docs/symbole.svg`) |
-| Fond animé | à renseigner : motif, ce qui est aléatoire, nombre par défaut |
-| Stack | {{STACK}} |
+| Nom | Aria Portail (dépôt et exe : `Aria-Portail`) |
+| Promesse | Prends la main sur tes PC et ceux de tes proches, sans compte ni abonnement. |
+| Topics GitHub | `remote-desktop` `remote-support` |
+| Capture du README | la fenêtre de session sur un Bureau de démonstration, noms de PC et adresses floutés |
+| Symbole de la cartouche | un anneau, le portail (`docs/symbole.svg`) |
+| Fond animé | des paquets lumineux qui vont d'un écran à l'autre ; départ et trajet aléatoires ; de 2 à 5 |
+| Stack | Rust, Tauri 2, Svelte 5 (TypeScript) |
 | Socle | la version épinglée dans `appli/Cargo.toml` et `interface/package.json` |
-| Modules en option | aucun, sauf mention ici : à renseigner (fonctions de `aria-coeur` activées) |
-| Moteurs et modèles | aucun, sauf mention ici : à renseigner (moteur, plage de versions acceptée, modèles) |
-| Droits administrateur | non, sauf mention ici : à renseigner (par opération : avec le module `droits`, le nom de chaque opération élevée et pourquoi elle les exige ; ou « en permanence », avec la raison, décision 0017) |
-| Démarrage automatique | {{DEMARRAGE_AUTO}} |
-| Installation | dans `%USERPROFILE%\.Aria-{{NOM}}\programme`, comme toute appli Aria (décision 0008) ; dans `%ProgramFiles%\Aria-{{NOM}}` si les droits administrateur sont « en permanence » (décision 0017) |
-| Port local (interface web) | {{PORT}} |
-| Données de l'utilisateur | `%USERPROFILE%\.Aria-{{NOM}}` ; secrètes : à renseigner |
-| Écritures hors du dossier de données | à renseigner : démarrage automatique, raccourci du Bureau, dossier commun `%USERPROFILE%\.Aria` s'il sert, associations de fichiers (`HKCU\Software\Classes`, module `fichiers`), inscription aux notifications (`HKCU\Software\Classes\AppUserModelId`, module `notifications`), annonce des échanges (`%USERPROFILE%\.Aria\echanges\<Nom>.json`, module `echanges`), et ce que l'appli modifie |
-| Données reprises d'une ancienne version | aucune, sauf mention ici : à renseigner (ancien dossier, ce qui est repris) |
-| Connexions sortantes | à renseigner : liste complète, destination par destination (les mises à jour intégrées en ajoutent deux : `api.github.com` pour chercher une nouvelle version, et `github.com` avec son hôte de téléchargement pour le zip ; avec le module `liens`, les sites dont l'appli ouvre des pages dans le navigateur) |
-| Composants tiers embarqués | à renseigner |
-| Réussite de la v0.1 | à renseigner : un critère mesurable |
-| Prochaine version : objectif | à renseigner : ce que la prochaine version doit apporter, en une phrase |
-| Non-objectifs | à renseigner : ce que l'appli ne fera pas, pour couper court aux demandes hors sujet |
-| Plateformes | à renseigner : Windows 11 et Windows 10 22H2 (contrat), ou moins |
-| Budget | à renseigner : taille de l'exe (Mo, relevée dans BUILDINFO.txt), mémoire au repos et délai d'ouverture (relevés dans la recette) |
+| Modules en option | aucun au-delà de la fenêtre pour l'instant ; `notifications` et `droits` en v0.1, `fichiers` à partir de la v0.3 |
+| Moteurs et modèles | aucun |
+| Droits administrateur | non pour l'instant ; en v0.1, par opération : `regler-pare-feu`, pour autoriser le port d'écoute sur le réseau privé. Service Windows en v0.5 : demande une décision dans le modèle |
+| Démarrage automatique | non |
+| Installation | dans `%USERPROFILE%\.Aria-Portail\programme`, comme toute appli Aria (décision 0008) ; dans `%ProgramFiles%\Aria-Portail` si les droits administrateur sont « en permanence » (décision 0017) |
+| Port local (interface web) | aucune interface web. À partir de la v0.1, appli serveur du réseau local : TLS, port 47900, jamais exposé sur Internet, à inscrire dans `docs/PORTS.md` du modèle |
+| Données de l'utilisateur | `%USERPROFILE%\.Aria-Portail` ; secrètes : clé privée de l'appareil, puis mot de passe d'accès sans surveillance (v0.5), chiffrés par DPAPI |
+| Écritures hors du dossier de données | raccourci du Bureau (case décochée d'office) ; à partir de la v0.1, règle de pare-feu pour le port 47900 et inscription aux notifications ; en v0.3, les fichiers reçus, dans le dossier que tu désignes |
+| Données reprises d'une ancienne version | aucune |
+| Connexions sortantes | `api.github.com` et `github.com` (avec son hôte de téléchargement) pour les mises à jour ; à partir de la v0.1, l'autre PC appairé sur le réseau local (port 47900) ; serveur de mise en relation à décider avant la v0.2 |
+| Composants tiers embarqués | ceux du socle ; à partir de la v0.1, iroh (liaison chiffrée) et ses dépendances (voir [CHOIX-TECHNIQUES.md](CHOIX-TECHNIQUES.md)) |
+| Réussite de la v0.1 | entre deux PC du réseau local : connexion en moins de 10 s, délai d'affichage sous 150 ms, 15 min sans coupure |
+| Prochaine version : objectif | voir l'écran d'un autre PC du réseau local et le contrôler, avec accord en face (v0.1) |
+| Non-objectifs | mobile ; macOS et Linux ; compte ou nuage d'un tiers ; connexion invisible pour la personne devant le PC ; fonctions d'entreprise (tickets, intégrations, parc) |
+| Plateformes | Windows 11 et Windows 10 22H2 (contrat), x64 |
+| Budget | exe sous 25 Mo, mémoire au repos sous 100 Mo, ouverture en moins de 2 s (cibles à mesurer) |
 
-Les lignes « à renseigner » se complètent avant la première ligne de code.
+Les fonctions par version, les menaces et les risques sont dans [CADRAGE.md](CADRAGE.md), validé le
+10 décembre 2026.

@@ -1,51 +1,27 @@
-<!-- MODELE:debut -->
-> **Ce dépôt est le modèle des applis Aria.** Il ne se lance pas tel quel.
-> Crée ton appli avec « Use this template », clone-la, puis lance `.\init.ps1`
-> dans le dossier du clone : le script demande le nom, la stack, la promesse,
-> le symbole de sa cartouche, si l'appli sert en arrière-plan et son port local
-> s'il y en a un, remplit tout et se supprime.
->
-> Une stack : `rust-tauri` (Rust, Tauri 2, Svelte 5 en TypeScript). Elle tient
-> tout le contrat des applis Aria (dossier de données, journal, secrets chiffrés,
-> icône de notification, démarrage avec Windows, installation, mises à
-> jour vérifiées), et son interface suit celle d'Aria Studio et d'Aria Cockpit.
-> Le détail est dans [stacks/LISEZ-MOI.md](stacks/LISEZ-MOI.md). Pour construire :
-> Rust (rustup) et Node.js 24 (version exacte dans `stacks/rust-tauri/.node-version`).
->
-> Le socle partagé, dans `socle/`, n'est pas copié dans l'appli : elle le reçoit
-> par une dépendance épinglée sur le tag de la version du modèle (décision 0007),
-> et une PR de montée par semaine le met à jour.
->
-> Le contrat des applis Aria, [docs/CONTRAT.md](docs/CONTRAT.md), fait foi : en
-> cas de doute, c'est lui qui tranche, pour le modèle comme pour chaque appli.
->
-> Ce qui suit est le squelette du README de la future appli.
-
-<!-- MODELE:fin -->
 <p align="center">
   <img src="docs/logo.png" width="160"
-    alt="Logo d'Aria {{NOM}} : le A néon de la famille Aria dans sa cartouche, avec {{SYMBOLE}} orange">
+    alt="Logo d'Aria Portail : le A néon de la famille Aria dans sa cartouche, avec un anneau orange">
 </p>
 
-<h1 align="center">Aria {{NOM}}</h1>
+<h1 align="center">Aria Portail</h1>
 
 <p align="center">
-  <strong>{{PROMESSE}}</strong>
+  <strong>Prends la main sur tes PC et ceux de tes proches, sans compte ni abonnement.</strong>
 </p>
 
 <p align="center">
-  <a href="https://github.com/ZedjeK/Aria-{{NOM}}/releases/latest">
-    <img src="https://img.shields.io/github/v/release/ZedjeK/Aria-{{NOM}}?label=version&color=f28c28" alt="Dernière version">
+  <a href="https://github.com/ZedjeK/Aria-Portail/releases/latest">
+    <img src="https://img.shields.io/github/v/release/ZedjeK/Aria-Portail?label=version&color=f28c28" alt="Dernière version">
   </a>
   <img src="https://img.shields.io/badge/Windows-10%20%7C%2011%20x64-0078d4" alt="Windows 10 ou 11, 64 bits">
   <img src="https://img.shields.io/badge/t%C3%A9l%C3%A9m%C3%A9trie-aucune-2ea44f" alt="Aucune télémétrie">
   <a href="LICENSE">
-    <img src="https://img.shields.io/github/license/ZedjeK/Aria-{{NOM}}?label=licence&color=5b7cfa" alt="Licence MIT">
+    <img src="https://img.shields.io/github/license/ZedjeK/Aria-Portail?label=licence&color=5b7cfa" alt="Licence MIT">
   </a>
 </p>
 
 <p align="center">
-  <a href="https://github.com/ZedjeK/Aria-{{NOM}}/releases/latest"><strong>Télécharger la dernière version</strong></a>
+  <a href="https://github.com/ZedjeK/Aria-Portail/releases/latest"><strong>Télécharger la dernière version</strong></a>
   · <a href="#installation">Installation</a>
   · <a href="#limites-à-connaître">Limites à connaître</a>
 </p>
@@ -56,35 +32,34 @@
   (recette, « Avant le tag »).
 
 <p align="center">
-  <img src="docs/capture.png" width="900" alt="Aria {{NOM}} : ce que montre la capture, en une ou deux phrases">
+  <img src="docs/capture.png" width="900" alt="Aria Portail : ce que montre la capture, en une ou deux phrases">
 </p>
 -->
 
 ## Ce qu'il fait
 
-Une ou deux phrases d'accroche : ce que l'appli fait pour toi, en clair, sans jargon. Puis l'essentiel, une puce par
-idée, qui commence par son accroche en gras :
+**En construction : aucune version n'est publiée.** Le dépôt ne contient pour l'instant que le squelette commun des
+applis Aria ; la prise en main à distance n'est pas écrite. Le plan est dans [docs/CADRAGE.md](docs/CADRAGE.md).
 
-- **Ce qu'on y gagne** : comment l'appli le fait, en une ou deux lignes.
-
-Ce qu'il ne fait pas, par choix : les non-objectifs de la fiche projet, en une phrase.
+Ce qu'il ne fera pas, par choix : ni mobile, ni macOS, ni Linux, ni compte en ligne, ni session invisible pour la
+personne devant le PC.
 
 ## Avant de commencer
 
 Windows 11, ou Windows 10 22H2, en 64 bits. L'appli ne demande rien d'autre à
 installer : WebView2, le moteur d'affichage de Windows, y est déjà présent (s'il
-manque, voir « Si ça ne marche pas »). Droits, ports et matériel nécessaires.
+manque, voir « Si ça ne marche pas »).
 
 ## Installation
 
-1. Télécharge `Aria-{{NOM}}-<version>.zip` depuis la page des versions.
+1. Télécharge `Aria-Portail-<version>.zip` depuis la page des versions.
 2. Décompresse d'abord le zip en entier : clic droit, « Extraire tout ».
    Lancé depuis l'aperçu du zip dans l'Explorateur, l'exe ne s'installe pas : il
    te demande de décompresser d'abord.
-3. Lance `Aria-{{NOM}}.exe` depuis le dossier obtenu. L'appli s'installe avant
+3. Lance `Aria-Portail.exe` depuis le dossier obtenu. L'appli s'installe avant
    de s'ouvrir :
    - **Installer** range l'exe et ses fichiers dans
-     `%USERPROFILE%\.Aria-{{NOM}}\programme`, garde la version précédente, puis
+     `%USERPROFILE%\.Aria-Portail\programme`, garde la version précédente, puis
      relance l'appli depuis là. La case « Créer un raccourci sur le Bureau »,
      décochée d'office, ajoute un raccourci sur ton Bureau seulement ; un
      raccourci du même nom qui pointe vers un autre programme reste tel quel.
@@ -110,7 +85,7 @@ Si Windows ou ton antivirus bloque l'exe, voir « Si ça ne marche pas ».
   `.sha256` publié avec la version, et `gh attestation verify` confirme sa
   provenance (voir les notes de version). Restaure-le ensuite depuis la
   quarantaine, et signale le faux positif à l'éditeur de ton antivirus.
-- **« Aria {{NOM}} doit d'abord être décompressé »** : l'exe a été lancé depuis
+- **« Aria Portail doit d'abord être décompressé »** : l'exe a été lancé depuis
   l'aperçu du zip, et l'Explorateur n'en a extrait que l'exe, sans les fichiers
   livrés à côté de lui. Ferme le message, décompresse le zip en entier (clic
   droit, « Extraire tout »), puis lance l'exe du dossier obtenu.
@@ -124,16 +99,11 @@ elle-même.
 
 ## Premiers pas
 
-Au premier lancement, un assistant présente l'appli et règle l'essentiel ; il se
-rouvre depuis les Paramètres. Ce que l'appli fait ensuite, étape par étape.
-
-## Au quotidien
-
-Section optionnelle : supprime-la si elle reste vide.
+Au premier lancement, un assistant présente l'appli et règle l'essentiel ; il se rouvre depuis les Paramètres.
 
 ## Où sont tes données
 
-Tout est dans `%USERPROFILE%\.Aria-{{NOM}}` :
+Tout est dans `%USERPROFILE%\.Aria-Portail` :
 
 - `reglages.json` : tes réglages ;
 - `journal.json` : les 500 dernières opérations ;
@@ -160,7 +130,7 @@ retire tout ce que l'appli a écrit hors de son dossier de données :
   y as ajouté toi-même reste. Pour cela, l'appli laisse une copie de son exe
   dans `cache\` : elle part avec le dossier de données.
 
-Tes données restent dans `%USERPROFILE%\.Aria-{{NOM}}`, et l'appli te dit où
+Tes données restent dans `%USERPROFILE%\.Aria-Portail`, et l'appli te dit où
 elles sont : pour tout effacer, supprime ce dossier une fois l'appli fermée.
 
 Avec une version qui n'a pas encore ce bouton : décoche d'abord « Démarrer avec
@@ -190,12 +160,11 @@ de `sauvegardes\versions\<version>\` à la place de ceux de l'appli.
 - **Droits** : l'appli se lance sans droits administrateur.
 - **Connexions sortantes** : `api.github.com` pour chercher une mise à jour (si
   la case est cochée), puis `github.com` et son serveur de fichiers pour la
-  télécharger, sur ton clic. Ajoute ici celles propres à l'appli, destination
-  par destination.
+  télécharger, sur ton clic.
 - **Secrets** : chiffrés avec la protection des données de Windows (DPAPI) pour
   ton compte, un fichier par secret dans `secrets\`. Une autre appli lancée sous
   ton compte Windows peut les déchiffrer : cette protection vise la copie du
-  dossier sur un autre compte ou un autre PC. Dis ici ce que l'appli garde.
+  dossier sur un autre compte ou un autre PC. Cette version ne garde aucun secret.
 
 Signature du code (code signing policy) : voir
 [docs/POLITIQUE-SIGNATURE.md](docs/POLITIQUE-SIGNATURE.md).
@@ -204,7 +173,7 @@ Pour signaler une faille : voir [SECURITY.md](SECURITY.md).
 
 ## Limites à connaître
 
-Ce que l'appli ne fait pas.
+La prise en main à distance n'existe pas encore (voir « Ce qu'il fait »).
 
 Mises à jour : l'empreinte SHA-256 vérifie que le téléchargement est intact, pas
 d'où il vient. La provenance repose sur le compte GitHub de l'auteur, sur les
@@ -214,11 +183,6 @@ les notes de version). Si le compte de l'auteur était compromis, une version
 piégée pourrait quand même être proposée.
 
 Projet personnel, sans audit de sécurité indépendant.
-
-## Provenance des composants
-
-Section à garder seulement si l'appli embarque un composant tiers. Le détail
-est dans [LICENCES-TIERS.txt](LICENCES-TIERS.txt).
 
 ## Compiler soi-même
 
