@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-tester-liaison"
+description = "Enables the tester_liaison command without any pre-configured scope."
+commands.allow = ["tester_liaison"]
+
+[[permission]]
+identifier = "deny-tester-liaison"
+description = "Denies the tester_liaison command without any pre-configured scope."
+commands.deny = ["tester_liaison"]

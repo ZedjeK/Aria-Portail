@@ -2,14 +2,51 @@
 // socle viennent du paquet aria-interface. Une commande ajoutée ici doit aussi l'être dans appli\build.rs et dans
 // appli\capabilities\principale.json.
 import { invoke } from '@tauri-apps/api/core';
+import { listen, type UnlistenFn } from '@tauri-apps/api/event';
 
-/** Place libre et taille du disque, en octets. */
-export interface Espace {
-  libre: number;
-  total: number;
+/** Un autre PC demande à s'appairer : il attend ta réponse. */
+export interface DemandeAppairage {
+  numero: number;
+  nom: string;
+  empreinte: string;
 }
 
-export const mesurerDisque = (): Promise<Espace> => invoke<Espace>('mesurer_disque');
+/** Un PC appairé. */
+export interface Appareil {
+  cle: string;
+  nom: string;
+  empreinte: string;
+  /** Date de l'appairage, en secondes depuis 1970. */
+  ajoute: number;
+  /** Ce PC-ci sait où le joindre. */
+  joignable: boolean;
+}
 
-/** Exemple à retirer : une tâche de 10 secondes, pour vérifier la progression et l'annulation pendant la recette. */
-export const essayerTacheLongue = (): Promise<string> => invoke<string>('essayer_tache_longue');
+/** Tout ce que montre la page. */
+export interface EtatAppairage {
+  nom: string;
+  empreinte: string;
+  reception: boolean;
+  /** Secondes restantes de l'invitation en cours. */
+  invitation: number | null;
+  demande: DemandeAppairage | null;
+  appareils: Appareil[];
+}
+
+export interface Invitation {
+  texte: string;
+  secondes: number;
+}
+
+export const etatAppairage = (): Promise<EtatAppairage> => invoke<EtatAppairage>('etat_appairage');
+export const creerInvitation = (): Promise<Invitation> => invoke<Invitation>('creer_invitation');
+export const arreterReception = (): Promise<void> => invoke<void>('arreter_reception');
+export const repondreDemande = (numero: number, accepte: boolean): Promise<void> =>
+  invoke<void>('repondre_demande', { numero, accepte });
+/** Colle une invitation reçue ; rend le nom du PC appairé, après l'accord donné en face. */
+export const rejoindre = (invitation: string): Promise<string> => invoke<string>('rejoindre', { invitation });
+export const testerLiaison = (cle: string): Promise<string> => invoke<string>('tester_liaison', { cle });
+export const oublierAppareil = (cle: string): Promise<void> => invoke<void>('oublier_appareil', { cle });
+
+/** Prévient quand l'état a changé ; rend la fonction qui arrête d'écouter. */
+export const ecouterPortail = (rappel: () => void): Promise<UnlistenFn> => listen('portail-change', () => rappel());

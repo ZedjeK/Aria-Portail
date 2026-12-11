@@ -5,8 +5,10 @@
 // Pas de console derrière la fenêtre, sauf en débogage.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod appairage;
 mod commandes;
-mod disque;
+mod liaison;
+mod portail;
 
 use aria_coeur::fenetre::icone::EntreeMenu;
 use aria_coeur::fenetre::{self, Appli};
@@ -41,8 +43,17 @@ fn main() {
         IDENTITE,
         Appli::new(
             tauri::generate_context!(),
-            tauri::generate_handler![commandes::mesurer_disque, commandes::essayer_tache_longue],
+            tauri::generate_handler![
+                commandes::etat_appairage,
+                commandes::creer_invitation,
+                commandes::arreter_reception,
+                commandes::repondre_demande,
+                commandes::rejoindre,
+                commandes::tester_liaison,
+                commandes::oublier_appareil,
+            ],
         )
+        .preparer(|constructeur| constructeur.manage(portail::Portail::default()))
         .menu_icone(MENU_ICONE),
     );
 }

@@ -25,6 +25,10 @@ ignore = []
 # dès que l'une est ici.
 allow = [
     "MIT",
+    # ring et rustls-webpki : le chiffrement de la liaison entre les deux PC (iroh).
+    "ISC",
+    # spez, macro de compilation tirée par iroh (n0-error).
+    "BSD-2-Clause",
     "Apache-2.0",
     # brotli et ses allocateurs (décompression des ressources de l'interface).
     "BSD-3-Clause",

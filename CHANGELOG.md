@@ -8,3 +8,5 @@ sont dans `docs/releases/`.
 ### Ajouté
 
 - Première version d'Aria Portail.
+- Appairage de deux PC du réseau local par une invitation à usage unique, avec accord à l'écran.
+- Liste des PC appairés : tester la liaison, oublier un PC.

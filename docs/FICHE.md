@@ -18,12 +18,12 @@ jour quand l'appli change.
 | Droits administrateur | non pour l'instant ; en v0.1, par opération : `regler-pare-feu`, pour autoriser le port d'écoute sur le réseau privé. Service Windows en v0.5 : demande une décision dans le modèle |
 | Démarrage automatique | non |
 | Installation | dans `%USERPROFILE%\.Aria-Portail\programme`, comme toute appli Aria (décision 0008) ; dans `%ProgramFiles%\Aria-Portail` si les droits administrateur sont « en permanence » (décision 0017) |
-| Port local (interface web) | aucune interface web. À partir de la v0.1, appli serveur du réseau local : TLS, port 47900, jamais exposé sur Internet, à inscrire dans `docs/PORTS.md` du modèle |
+| Port local (interface web) | aucune interface web. Appli serveur du réseau local : UDP 47900 (QUIC, TLS 1.3), seulement pendant la réception, adresses publiques refusées ; à inscrire dans `docs/PORTS.md` du modèle |
 | Données de l'utilisateur | `%USERPROFILE%\.Aria-Portail` ; secrètes : clé privée de l'appareil, puis mot de passe d'accès sans surveillance (v0.5), chiffrés par DPAPI |
 | Écritures hors du dossier de données | raccourci du Bureau (case décochée d'office) ; à partir de la v0.1, règle de pare-feu pour le port 47900 et inscription aux notifications ; en v0.3, les fichiers reçus, dans le dossier que tu désignes |
 | Données reprises d'une ancienne version | aucune |
-| Connexions sortantes | `api.github.com` et `github.com` (avec son hôte de téléchargement) pour les mises à jour ; à partir de la v0.1, l'autre PC appairé sur le réseau local (port 47900) ; serveur de mise en relation à décider avant la v0.2 |
-| Composants tiers embarqués | ceux du socle ; à partir de la v0.1, iroh (liaison chiffrée) et ses dépendances (voir [CHOIX-TECHNIQUES.md](CHOIX-TECHNIQUES.md)) |
+| Connexions sortantes | `api.github.com` et `github.com` (avec son hôte de téléchargement) pour les mises à jour ; l'autre PC appairé, sur le réseau local (port 47900), à ta demande ; serveur de mise en relation à décider avant la v0.2 |
+| Composants tiers embarqués | iroh 1.6.0 (liaison chiffrée) et ses dépendances, en plus de ceux du socle (voir [CHOIX-TECHNIQUES.md](CHOIX-TECHNIQUES.md)) |
 | Réussite de la v0.1 | entre deux PC du réseau local : connexion en moins de 10 s, délai d'affichage sous 150 ms, 15 min sans coupure |
 | Prochaine version : objectif | voir l'écran d'un autre PC du réseau local et le contrôler, avec accord en face (v0.1) |
 | Non-objectifs | mobile ; macOS et Linux ; compte ou nuage d'un tiers ; connexion invisible pour la personne devant le PC ; fonctions d'entreprise (tickets, intégrations, parc) |
