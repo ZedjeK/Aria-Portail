@@ -13,14 +13,14 @@ jour quand l'appli change.
 | Fond animé | des paquets lumineux qui vont d'un écran à l'autre ; départ et trajet aléatoires ; de 2 à 5 |
 | Stack | Rust, Tauri 2, Svelte 5 (TypeScript) |
 | Socle | la version épinglée dans `appli/Cargo.toml` et `interface/package.json` |
-| Modules en option | aucun au-delà de la fenêtre pour l'instant ; `notifications` et `droits` en v0.1, `fichiers` à partir de la v0.3 |
+| Modules en option | `droits` (activé) ; `notifications` en v0.1, `fichiers` à partir de la v0.3 |
 | Moteurs et modèles | aucun |
-| Droits administrateur | non pour l'instant ; en v0.1, par opération : `regler-pare-feu`, pour autoriser le port d'écoute sur le réseau privé. Service Windows en v0.5 : demande une décision dans le modèle |
+| Droits administrateur | par opération : `regler-pare-feu`, qui ouvre ou retire la règle autorisant le port d'écoute (UDP 47900, ce programme, réseaux privés seulement). Service Windows en v0.5 : demande une décision dans le modèle |
 | Démarrage automatique | non |
 | Installation | dans `%USERPROFILE%\.Aria-Portail\programme`, comme toute appli Aria (décision 0008) ; dans `%ProgramFiles%\Aria-Portail` si les droits administrateur sont « en permanence » (décision 0017) |
 | Port local (interface web) | aucune interface web. Appli serveur du réseau local : UDP 47900 (QUIC, TLS 1.3), seulement pendant la réception, adresses publiques refusées ; à inscrire dans `docs/PORTS.md` du modèle |
 | Données de l'utilisateur | `%USERPROFILE%\.Aria-Portail` ; secrètes : clé privée de l'appareil, puis mot de passe d'accès sans surveillance (v0.5), chiffrés par DPAPI |
-| Écritures hors du dossier de données | raccourci du Bureau (case décochée d'office) ; à partir de la v0.1, règle de pare-feu pour le port 47900 et inscription aux notifications ; en v0.3, les fichiers reçus, dans le dossier que tu désignes |
+| Écritures hors du dossier de données | raccourci du Bureau (case décochée d'office) ; à partir de la v0.1, règle de pare-feu (UDP 47900, ce programme, réseaux privés), posée et retirée à ton clic (« Désinstaller » ne la retire pas encore : demande Aria-Modele#224), et inscription aux notifications ; en v0.3, les fichiers reçus, dans le dossier que tu désignes |
 | Données reprises d'une ancienne version | aucune |
 | Connexions sortantes | `api.github.com` et `github.com` (avec son hôte de téléchargement) pour les mises à jour ; l'autre PC appairé, sur le réseau local (port 47900), à ta demande ; serveur de mise en relation à décider avant la v0.2 |
 | Composants tiers embarqués | iroh 1.6.0 (liaison chiffrée) et ses dépendances, en plus de ceux du socle ; la capture, l'encodage et le décodage viennent de Windows et de WebView2, rien d'autre n'est embarqué (voir [CHOIX-TECHNIQUES.md](CHOIX-TECHNIQUES.md)) |

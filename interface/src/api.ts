@@ -70,6 +70,14 @@ export const rejoindre = (invitation: string): Promise<string> => invoke<string>
 export const testerLiaison = (cle: string): Promise<string> => invoke<string>('tester_liaison', { cle });
 export const oublierAppareil = (cle: string): Promise<void> => invoke<void>('oublier_appareil', { cle });
 
+/** La règle du pare-feu de Windows qui laisse les PC appairés te joindre. */
+export type EtatPareFeu = 'ouverte' | 'absente' | 'differente';
+/** Lit l'état de la règle, sans droits administrateur. */
+export const etatPareFeu = (): Promise<EtatPareFeu> => invoke<EtatPareFeu>('etat_pare_feu');
+/** Ouvre ou retire la règle ; Windows demande l'accord administrateur et la commande attend la réponse. */
+export const reglerPareFeu = (ouvrir: boolean): Promise<EtatPareFeu> =>
+  invoke<EtatPareFeu>('regler_pare_feu', { ouvrir });
+
 /** Ouvre une session sur un PC appairé, après son accord. */
 export const ouvrirSession = (cle: string): Promise<string> => invoke<string>('ouvrir_session', { cle });
 export const couperSession = (): Promise<void> => invoke<void>('couper_session');

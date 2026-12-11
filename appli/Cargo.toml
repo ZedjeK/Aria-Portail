@@ -17,7 +17,7 @@ tauri-build = { version = "2.7.6", features = [] }
 [dependencies]
 # Le socle partagé des applis Aria (décision 0007). Dans le dépôt modèle, par son chemin ; init.ps1 le remplace par
 # la dépendance git du dépôt modèle, épinglée par le tag de sa version.
-aria-coeur = { git = "https://github.com/ZedjeK/Aria-Modele", tag = "v2.7.0", features = ["fenetre"] }
+aria-coeur = { git = "https://github.com/ZedjeK/Aria-Modele", tag = "v2.7.0", features = ["fenetre", "droits"] }
 # La liaison chiffrée entre les deux PC (docs/CHOIX-TECHNIQUES.md). Version figée ; sans ses fonctions par défaut,
 # qui demandent à la box d'ouvrir un port et relèvent des mesures.
 iroh = { version = "=1.6.0", default-features = false, features = ["tls-ring"] }
@@ -27,7 +27,7 @@ thiserror = "2.0"
 tokio = { version = "1", features = ["macros", "rt", "sync", "time"] }
 tauri = { version = "2.12.7", features = ["tray-icon"] }
 
-# La capture de l'écran (capture.rs) et la saisie à distance (saisie.rs).
+# La capture de l'écran (capture.rs), la saisie à distance (saisie.rs) et la règle du pare-feu (pare_feu.rs).
 [target.'cfg(windows)'.dependencies]
 windows = { version = "0.62.2", features = [
     "Win32_Foundation",
@@ -38,6 +38,7 @@ windows = { version = "0.62.2", features = [
     "Win32_Graphics_Dxgi_Common",
     "Win32_Graphics_Gdi",
     "Win32_Media_MediaFoundation",
+    "Win32_NetworkManagement_WindowsFirewall",
     "Win32_Security",
     "Win32_System_Com",
     "Win32_System_Com_StructuredStorage",

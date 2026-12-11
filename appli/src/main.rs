@@ -10,11 +10,13 @@ mod bandeau;
 mod capture;
 mod commandes;
 mod liaison;
+mod pare_feu;
 mod portail;
 mod saisie;
 mod video;
 mod vue;
 
+use aria_coeur::fenetre::droits::Operation;
 use aria_coeur::fenetre::icone::EntreeMenu;
 use aria_coeur::fenetre::{self, Appli};
 use aria_coeur::identite::Identite;
@@ -43,6 +45,9 @@ const MENU_ICONE: &[EntreeMenu] = &[EntreeMenu::aller_a("accueil", "Accueil")];
 // L'état de l'icône de notification, lui, vient de l'appli : à chaque changement de son métier (un service démarre,
 // s'arrête, demande attention), elle appelle `fenetre::icone::changer`. Sans cet appel, l'icône reste délavée sur
 // « Rien d'actif », même quand l'appli travaille.
+
+/// Les opérations qui exigent les droits administrateur : une seule, la règle du pare-feu (docs/FICHE.md).
+const OPERATIONS_ELEVEES: &[(&str, Operation)] = &[(pare_feu::OPERATION, pare_feu::operation)];
 
 /// Pas de session sans rien pour la montrer : fermer le bandeau ou la fenêtre de l'appli la coupe, et un bandeau
 /// réduit (« Afficher le Bureau ») revient aussitôt.
@@ -81,8 +86,11 @@ fn main() {
                 commandes::rejoindre,
                 commandes::tester_liaison,
                 commandes::oublier_appareil,
+                commandes::etat_pare_feu,
+                commandes::regler_pare_feu,
             ],
         )
+        .operations_elevees(OPERATIONS_ELEVEES)
         .preparer(|constructeur| {
             constructeur
                 .manage(portail::Portail::default())
