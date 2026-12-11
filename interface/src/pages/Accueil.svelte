@@ -1,112 +1,199 @@
 <!--
-  Page d'exemple, à remplacer : une action de l'appli (le panneau accentué et son bouton orange, un seul par page) et
-  ce qu'elle produit, puis le dossier de données.
+  « Mes PC » : recevoir un autre PC par une invitation, rejoindre celle qu'on t'envoie, et la liste des PC appairés.
 -->
 <script lang="ts">
-  import {
-    ASavoir,
-    Bouton,
-    Jauge,
-    Panneau,
-    SousOnglets,
-    TacheEnCours,
-    messageErreur,
-    octetsLisibles,
-    taches,
-    type Identite,
-  } from 'aria-interface';
-  import { essayerTacheLongue, mesurerDisque } from '../api';
+  import { ASavoir, Bouton, Dialogue, Panneau, messageErreur, type Identite } from 'aria-interface';
+  import { arreterReception, oublierAppareil, rejoindre, testerLiaison, type Appareil } from '../api';
+  import { portail } from '../portail.svelte';
 
   interface Props {
     identite: Identite | null;
-    /** Part libre du disque, mesurée ; null tant que rien n'est mesuré. */
-    fraction: number | null;
-    mesure: string;
     signaler: (texte: string, erreur?: boolean) => void;
   }
 
-  let { identite, fraction = $bindable(), mesure = $bindable(), signaler }: Props = $props();
+  let { identite, signaler }: Props = $props();
 
-  const onglets = [
-    { id: 'apercu', titre: 'Aperçu' },
-    { id: 'dossier', titre: 'Dossier' },
-  ];
-  const commentaires: Record<string, string> = {
-    apercu: "Exemple à remplacer : une action de l'appli et ce qu'elle produit. Rien n'est modifié sans ton accord.",
-    dossier: "Tout ce que l'appli garde est dans ce dossier, et nulle part ailleurs.",
-  };
-  let onglet = $state('apercu');
-  let enCours = $state(false);
-  let essaiEnCours = $state(false);
-  /** Les tâches de l'essai, en cours ou finies depuis peu (le socle les garde affichées quelques secondes). */
-  const essais = $derived(Object.values(taches).filter((t) => t.libelle === 'Essai de tâche longue'));
+  let colle = $state('');
+  let occupe = $state(false);
+  let attente = $state(false);
+  let aOublier = $state.raw<Appareil | null>(null);
 
-  async function essayer() {
-    essaiEnCours = true;
+  const etat = $derived(portail.etat);
+
+  // À l'heure où l'invitation périme, l'état se relit une fois.
+  $effect(() => {
+    const secondes = etat?.invitation;
+    if (secondes === null || secondes === undefined) return;
+    const minuterie = setTimeout(() => void portail.relire(), (secondes + 1) * 1000);
+    return () => clearTimeout(minuterie);
+  });
+
+  async function faire(action: () => Promise<string>) {
+    occupe = true;
     try {
-      signaler(await essayerTacheLongue());
-    } catch (e) {
+      signaler(await action());
+    } catch (e: unknown) {
       signaler(messageErreur(e), true);
     } finally {
-      essaiEnCours = false;
+      occupe = false;
+      await portail.relire();
     }
   }
 
-  async function mesurer() {
-    enCours = true;
-    try {
-      const espace = await mesurerDisque();
-      fraction = espace.total > 0 ? espace.libre / espace.total : 0;
-      mesure = `${octetsLisibles(espace.libre)} libres sur ${octetsLisibles(espace.total)}`;
-      signaler('Mesure faite, rien n’a été écrit.');
-    } catch (e) {
-      signaler(messageErreur(e), true);
-    } finally {
-      enCours = false;
-    }
+  const inviter = () =>
+    faire(async () => {
+      await portail.inviter();
+      return 'Invitation prête : copie-la sur l’autre PC.';
+    });
+
+  const copier = () =>
+    faire(async () => {
+      await navigator.clipboard.writeText(portail.invitation?.texte ?? '');
+      return 'Invitation copiée.';
+    });
+
+  const arreter = () =>
+    faire(async () => {
+      await arreterReception();
+      return 'Réception fermée.';
+    });
+
+  async function appairer() {
+    attente = true;
+    await faire(async () => {
+      const nom = await rejoindre(colle);
+      colle = '';
+      return `Appairé avec ${nom}.`;
+    });
+    attente = false;
   }
+
+  const tester = (appareil: Appareil) => faire(() => testerLiaison(appareil.cle));
+
+  async function oublier(appareil: Appareil) {
+    aOublier = null;
+    await faire(async () => {
+      await oublierAppareil(appareil.cle);
+      return `${appareil.nom} est oublié.`;
+    });
+  }
+
+  const jour = (secondes: number) => new Date(secondes * 1000).toLocaleDateString('fr-FR');
 </script>
 
-<h1>Accueil</h1>
+<h1>Mes PC</h1>
 {#if identite}<p class="sous-titre">{identite.promesse}</p>{/if}
 
-<SousOnglets {onglets} bind:actif={onglet} />
-<ASavoir>{commentaires[onglet]}</ASavoir>
+<ASavoir>
+  Pour appairer deux PC du même réseau : crée une invitation sur celui que tu veux joindre, colle-la sur l'autre, puis
+  accepte. Une invitation sert une seule fois, pendant dix minutes.
+</ASavoir>
 
-{#if onglet === 'apercu'}
-  <Panneau titre="Exemple d'action" accentue>
-    <p class="discret">
-      Le bouton orange mesure la place libre sur le disque de ton dossier de données. Lecture seule, rien n'est écrit.
-    </p>
-    <Jauge etiquette="Disque" {fraction} mesure={mesure || undefined} />
-    <div class="actions">
-      <Bouton genre="principal" desactive={enCours} onclick={mesurer}>Mesurer le disque</Bouton>
-    </div>
-  </Panneau>
+{#if portail.erreur}<p class="erreur" role="alert">{portail.erreur}</p>{/if}
 
-  <Panneau titre="Essai de tâche longue">
-    <p class="discret">
-      Exemple à retirer : dix secondes de travail, pour vérifier la progression, « Annuler » et une fenêtre qui reste
-      utilisable pendant ce temps. Rien n'est écrit, sauf une ligne au journal.
-    </p>
-    {#each essais as tache (tache.id)}
-      <TacheEnCours {tache} {signaler} />
-    {/each}
-    <div class="actions">
-      <Bouton desactive={essaiEnCours} onclick={essayer}>Lancer une tâche de 10 s</Bouton>
-    </div>
-  </Panneau>
-{:else}
-  <Panneau titre="Dossier de données">
-    <p>Réglages, journal, sauvegardes, secrets chiffrés et cache de l'interface.</p>
-    {#if identite}<p class="code discret">{identite.dossier}</p>{/if}
-  </Panneau>
+<Panneau titre="Recevoir un PC" accentue>
+  {#if etat}
+    <p class="discret">Ce PC s'appelle <strong>{etat.nom}</strong>, empreinte <span class="code">{etat.empreinte}</span>.</p>
+  {/if}
+  {#if portail.invitation}
+    <label for="invitation">Invitation, valable une fois jusqu'à {portail.invitation.jusqua}</label>
+    <textarea id="invitation" class="code" readonly rows="4" value={portail.invitation.texte}></textarea>
+  {:else if etat?.reception}
+    <p>La réception est ouverte : les PC appairés te trouvent tant qu'Aria Portail reste lancé.</p>
+  {:else}
+    <p class="discret">La réception est fermée : aucun PC ne peut te joindre.</p>
+  {/if}
+  <div class="actions">
+    {#if etat?.reception}<Bouton desactive={occupe} onclick={arreter}>Arrêter de recevoir</Bouton>{/if}
+    {#if portail.invitation}<Bouton desactive={occupe} onclick={copier}>Copier</Bouton>{/if}
+    <Bouton genre="principal" desactive={occupe} onclick={inviter}>Créer une invitation</Bouton>
+  </div>
+</Panneau>
+
+<Panneau titre="Rejoindre un PC">
+  <label for="colle">Colle ici l'invitation reçue</label>
+  <textarea id="colle" class="code" rows="4" bind:value={colle}></textarea>
+  {#if attente}<p role="status">En attente de l'accord sur l'autre PC…</p>{/if}
+  <div class="actions">
+    <Bouton desactive={occupe || colle.trim() === ''} onclick={appairer}>Appairer</Bouton>
+  </div>
+</Panneau>
+
+<Panneau titre="PC appairés">
+  {#if !etat || etat.appareils.length === 0}
+    <p class="discret">Aucun pour l'instant.</p>
+  {:else}
+    <ul>
+      {#each etat.appareils as appareil (appareil.cle)}
+        <li>
+          <span>
+            <strong>{appareil.nom}</strong>
+            <span class="discret">appairé le {jour(appareil.ajoute)}, <span class="code">{appareil.empreinte}</span></span>
+          </span>
+          <span class="actions">
+            {#if appareil.joignable}
+              <Bouton petit desactive={occupe} onclick={() => void tester(appareil)}>Tester la liaison</Bouton>
+            {/if}
+            <Bouton petit genre="discret" desactive={occupe} onclick={() => (aOublier = appareil)}>Oublier</Bouton>
+          </span>
+        </li>
+      {/each}
+    </ul>
+  {/if}
+</Panneau>
+
+{#if aOublier}
+  {@const appareil = aOublier}
+  <Dialogue titre="Oublier ce PC ?" fermer={() => (aOublier = null)}>
+    <p><strong>{appareil.nom}</strong> devra présenter une nouvelle invitation pour revenir.</p>
+    {#snippet pied()}
+      <Bouton genre="discret" onclick={() => (aOublier = null)}>Annuler</Bouton>
+      <Bouton genre="principal" onclick={() => void oublier(appareil)}>Oublier</Bouton>
+    {/snippet}
+  </Dialogue>
 {/if}
 
 <style>
+  textarea {
+    box-sizing: border-box;
+    width: 100%;
+    margin-top: 6px;
+    padding: 8px 10px;
+    border: 1px solid var(--ligne);
+    background: var(--panneau);
+    color: var(--texte);
+    resize: vertical;
+    word-break: break-all;
+  }
+
+  ul {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+  }
+
+  li {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 8px 0;
+    border-bottom: 1px solid var(--ligne);
+  }
+
   .actions {
     display: flex;
+    flex-wrap: wrap;
     justify-content: flex-end;
+    gap: 8px;
+  }
+
+  div.actions {
     margin-top: 16px;
+  }
+
+  .erreur {
+    color: var(--rouge);
   }
 </style>
