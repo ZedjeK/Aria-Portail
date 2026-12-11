@@ -6,12 +6,15 @@
   import {
     arreterReception,
     couperSession,
+    etatPareFeu,
     oublierAppareil,
     ouvrirReception,
     ouvrirSession,
     rejoindre,
+    reglerPareFeu,
     testerLiaison,
     type Appareil,
+    type EtatPareFeu,
   } from '../api';
   import { portail } from '../portail.svelte';
 
@@ -27,7 +30,31 @@
   let attente = $state(false);
   let aOublier = $state.raw<Appareil | null>(null);
 
+  /** Le port d'écoute de la liaison (PORT dans appli\src\portail.rs). */
+  const PORT = 47900;
+  /** Ce qui arrive quand la règle manque : à dire à chaque refus. */
+  const SANS_REGLE = ' Ce PC ne pourra pas être joint tant que le port n’est pas autorisé.';
+
+  let pareFeu = $state<EtatPareFeu | null>(null);
+  /** Ce que tu voulais faire quand l'explication sur le pare-feu s'est ouverte. */
+  let avantPareFeu = $state<'recevoir' | 'inviter' | null>(null);
+  /** L'explication ne se redonne pas à chaque clic : une fois par lancement. */
+  let explique = false;
+
   const etat = $derived(portail.etat);
+
+  async function lirePareFeu() {
+    try {
+      pareFeu = await etatPareFeu();
+    } catch (e: unknown) {
+      signaler(messageErreur(e), true);
+    }
+  }
+
+  // Une lecture à l'ouverture de la page : la règle ne change pas toute seule.
+  $effect(() => {
+    void lirePareFeu();
+  });
 
   // À l'heure où l'invitation périme, l'état se relit une fois.
   $effect(() => {
@@ -49,22 +76,67 @@
     }
   }
 
-  const inviter = () =>
+  /** Ouvre ou retire la règle (Windows demande l'accord) ; rend l'erreur à dire, ou '' si c'est fait. */
+  async function regler(ouvrir: boolean): Promise<string> {
+    occupe = true;
+    try {
+      pareFeu = await reglerPareFeu(ouvrir);
+      return '';
+    } catch (e: unknown) {
+      return messageErreur(e);
+    } finally {
+      occupe = false;
+      await lirePareFeu();
+    }
+  }
+
+  async function reglageManuel(ouvrir: boolean) {
+    const erreur = await regler(ouvrir);
+    if (erreur) signaler(ouvrir ? `${erreur}${SANS_REGLE}` : erreur, true);
+    else signaler(ouvrir ? 'Le pare-feu laisse tes PC appairés te joindre.' : 'La règle du pare-feu est retirée.');
+  }
+
+  const lancerInvitation = () =>
     faire(async () => {
       await portail.inviter();
       return 'Invitation prête : copie-la sur l’autre PC.';
     });
 
+  const lancerReception = () =>
+    faire(async () => {
+      await ouvrirReception();
+      return 'Réception ouverte pour tes PC appairés.';
+    });
+
+  /** Sans règle, on explique d'abord pourquoi Windows va demander un accord, une fois par lancement. */
+  const sansRegle = () => !explique && pareFeu !== null && pareFeu !== 'ouverte';
+
+  function inviter() {
+    if (sansRegle()) avantPareFeu = 'inviter';
+    else void lancerInvitation();
+  }
+
+  function recevoir() {
+    if (sansRegle()) avantPareFeu = 'recevoir';
+    else void lancerReception();
+  }
+
+  /** Après l'explication : autoriser (Windows demande l'accord) ou continuer sans règle. Dans les deux cas, ce que tu
+   *  voulais faire se fait ; un refus se dit après, et dit ce qu'il coûte. */
+  async function suite(autoriser: boolean) {
+    const voulu = avantPareFeu;
+    avantPareFeu = null;
+    explique = true;
+    const refus = autoriser ? await regler(true) : '';
+    if (voulu === 'recevoir') await lancerReception();
+    else if (voulu === 'inviter') await lancerInvitation();
+    if (refus) signaler(`${refus}${SANS_REGLE}`, true);
+  }
+
   const copier = () =>
     faire(async () => {
       await navigator.clipboard.writeText(portail.invitation?.texte ?? '');
       return 'Invitation copiée.';
-    });
-
-  const recevoir = () =>
-    faire(async () => {
-      await ouvrirReception();
-      return 'Réception ouverte pour tes PC appairés.';
     });
 
   const arreter = () =>
@@ -146,7 +218,27 @@
       {#if etat && etat.appareils.length > 0}« Recevoir » l'ouvre aux seuls PC déjà appairés.{/if}
     </p>
   {/if}
+  {#if pareFeu}
+    <p class="discret" role="status">
+      {#if pareFeu === 'ouverte'}
+        Pare-feu : le port {PORT} est ouvert pour Aria Portail, sur les réseaux privés seulement.
+      {:else if pareFeu === 'differente'}
+        Pare-feu : une règle d'Aria Portail existe, mais elle ne correspond plus à ce programme. Refais-la.
+      {:else}
+        Pare-feu : aucune règle. Windows peut bloquer les PC qui veulent te joindre.
+      {/if}
+    </p>
+  {/if}
   <div class="actions">
+    {#if pareFeu === 'ouverte'}
+      <Bouton genre="discret" desactive={occupe} onclick={() => void reglageManuel(false)}>
+        Retirer l'autorisation
+      </Bouton>
+    {:else if pareFeu}
+      <Bouton genre="discret" desactive={occupe} onclick={() => void reglageManuel(true)}>
+        Autoriser dans le pare-feu
+      </Bouton>
+    {/if}
     {#if etat?.reception}
       <Bouton desactive={occupe} onclick={arreter}>Arrêter de recevoir</Bouton>
     {:else if etat && etat.appareils.length > 0}
@@ -193,6 +285,25 @@
     </ul>
   {/if}
 </Panneau>
+
+{#if avantPareFeu}
+  <Dialogue titre="Laisser tes autres PC te joindre ?" fermer={() => (avantPareFeu = null)}>
+    <p>
+      Pour que tes PC appairés te trouvent, Windows doit laisser entrer le port {PORT} (UDP) vers Aria Portail,
+      <strong>sur les réseaux privés seulement</strong>. Rien d'autre n'est ouvert.
+    </p>
+    <p>
+      Windows va te demander l'accord administrateur, pour cette seule règle. Si Windows classe ton réseau « Public »,
+      la règle n'y servira pas : passe-le en « Privé ».
+    </p>
+    <p class="discret">Sans cette règle, ce PC ne peut pas être joint.</p>
+    {#snippet pied()}
+      <Bouton genre="discret" onclick={() => (avantPareFeu = null)}>Annuler</Bouton>
+      <Bouton genre="discret" onclick={() => void suite(false)}>Continuer sans règle</Bouton>
+      <Bouton genre="principal" onclick={() => void suite(true)}>Autoriser</Bouton>
+    {/snippet}
+  </Dialogue>
+{/if}
 
 {#if aOublier}
   {@const appareil = aOublier}
