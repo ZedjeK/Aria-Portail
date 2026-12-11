@@ -39,7 +39,8 @@
 ## Ce qu'il fait
 
 **En construction : aucune version n'est publiée.** Le code sait appairer deux PC du même réseau local, par une
-invitation à usage unique puis un accord à l'écran. Il ne montre pas encore l'écran distant et ne le contrôle pas.
+invitation à usage unique puis un accord à l'écran, et ouvrir entre eux une session que tu vois et que tu coupes. Il ne
+montre pas encore l'écran distant et ne le contrôle pas.
 Le plan est dans [docs/CADRAGE.md](docs/CADRAGE.md).
 
 Ce qu'il ne fera pas, par choix : ni mobile, ni macOS, ni Linux, ni compte en ligne, ni session invisible pour la
@@ -109,6 +110,10 @@ Pour appairer deux PC du même réseau local :
 3. sur le PC à joindre, clique sur « Accepter ».
 
 Après un redémarrage, « Recevoir » rend ce PC joignable par les PC déjà appairés, sans nouvelle invitation.
+
+Pour ouvrir une session, clique sur « Se connecter » à côté d'un PC appairé. La personne devant ce PC accepte ou
+refuse à chaque fois. Tant que la session dure, un bandeau au premier plan nomme le PC connecté ; « Couper » l'arrête
+des deux côtés. Fermer l'appli, arrêter de recevoir ou oublier ce PC la coupe aussi.
 
 Windows peut demander d'autoriser Aria Portail sur le réseau : réponds « réseau privé » seulement.
 
@@ -187,6 +192,10 @@ Pour signaler une faille : voir [SECURITY.md](SECURITY.md).
 ## Limites à connaître
 
 La prise en main à distance n'existe pas encore (voir « Ce qu'il fait »).
+
+Bandeau : il reste au-dessus des fenêtres ordinaires, pas d'une application en plein écran exclusif, ni de l'écran de
+connexion ou d'une demande d'administrateur. Si le réseau tombe, la session ne se ferme qu'après le délai de la
+liaison. Un PC appairé peut redemander une session aussitôt après un refus : oublie-le s'il insiste.
 
 Appairage : une invitation interceptée avant d'avoir servi permet de demander l'appairage, que tu peux encore refuser.
 Un programme lancé sous ton compte Windows peut modifier la liste des PC appairés. Un autre PC du réseau qui connaît
