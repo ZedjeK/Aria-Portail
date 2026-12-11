@@ -4,9 +4,10 @@
 -->
 <script lang="ts">
   import { Bouton, Panneau, messageErreur } from 'aria-interface';
-  import { couperSession, imageAffichee, regarder } from '../api';
+  import { couperSession, imageAffichee, regarder, saisir } from '../api';
   import { codecH264, lireMessage } from '../flux';
   import { portail } from '../portail.svelte';
+  import { bouton, empiler, frappe, molette, position, relache, texte, type Entree } from '../saisie';
 
   interface Props {
     signaler: (texte: string, erreur?: boolean) => void;
@@ -18,8 +19,105 @@
   let reelle = $state(false);
   let largeur = $state(0);
   let souci = $state('');
+  let reservee = $state(false);
+  let champ = $state<HTMLTextAreaElement | null>(null);
 
   const nom = $derived(portail.etat?.session?.nom ?? '');
+  const controle = $derived(portail.etat?.session?.controle ?? false);
+
+  /** Les gestes en attente de départ ; ils partent une fois par image affichée, dans l'ordre. */
+  let file: Entree[] = [];
+  let prevu = false;
+  let envoi: Promise<void> = Promise.resolve();
+  /** La taille d'un paquet accepté par le cœur. */
+  const PAQUET = 64;
+
+  function partir() {
+    prevu = false;
+    const lot = file;
+    file = [];
+    for (let i = 0; i < lot.length; i += PAQUET) {
+      const paquet = lot.slice(i, i + PAQUET);
+      envoi = envoi.then(() => saisir(paquet)).catch((e: unknown) => void (souci = messageErreur(e)));
+    }
+  }
+
+  function jouer(...entrees: Entree[]) {
+    if (!controle || entrees.length === 0) return;
+    file = empiler(file, entrees);
+    if (!prevu) {
+      prevu = true;
+      requestAnimationFrame(partir);
+    }
+  }
+
+  /** La souris sur l'image : position, boutons et molette. */
+  function souris(cible: HTMLCanvasElement) {
+    const ici = (e: PointerEvent) => position(e.offsetX, e.offsetY, cible.clientWidth, cible.clientHeight);
+    const bouger = (e: PointerEvent) => jouer(ici(e));
+    const enfoncer = (e: PointerEvent) => {
+      const b = bouton(e.button);
+      if (!controle || b === null) return;
+      e.preventDefault();
+      cible.setPointerCapture(e.pointerId);
+      champ?.focus();
+      jouer(ici(e), { genre: 'bouton', bouton: b, enfonce: true });
+    };
+    const lacher = (e: PointerEvent) => {
+      const b = bouton(e.button);
+      if (b !== null) jouer(ici(e), { genre: 'bouton', bouton: b, enfonce: false });
+    };
+    const rouler = (e: WheelEvent) => {
+      if (!controle) return;
+      e.preventDefault();
+      const cran = molette(e.deltaX, e.deltaY);
+      if (cran) jouer(cran);
+    };
+    const taire = (e: Event) => {
+      if (controle) e.preventDefault();
+    };
+    cible.addEventListener('pointermove', bouger);
+    cible.addEventListener('pointerdown', enfoncer);
+    cible.addEventListener('pointerup', lacher);
+    cible.addEventListener('wheel', rouler, { passive: false });
+    cible.addEventListener('contextmenu', taire);
+    return () => {
+      cible.removeEventListener('pointermove', bouger);
+      cible.removeEventListener('pointerdown', enfoncer);
+      cible.removeEventListener('pointerup', lacher);
+      cible.removeEventListener('wheel', rouler);
+      cible.removeEventListener('contextmenu', taire);
+      jouer({ genre: 'relacher' });
+      partir();
+    };
+  }
+
+  function enfoncee(e: KeyboardEvent) {
+    if (e.isComposing) return;
+    const effet = frappe({
+      key: e.key,
+      ctrlKey: e.ctrlKey,
+      altKey: e.altKey,
+      metaKey: e.metaKey,
+      altGraph: e.getModifierState('AltGraph'),
+    });
+    if (effet.empecher) e.preventDefault();
+    jouer(...effet.entrees);
+  }
+
+  /** Les caractères composés (accents, touches mortes, AltGr) sortent du champ, qu'on vide aussitôt. */
+  function compose(e: Event) {
+    // Pendant une composition (IME), on attend sa fin ; une saisie d'accessibilité arrive en simple événement.
+    if ((e instanceof InputEvent && e.isComposing) || !(e.target instanceof HTMLTextAreaElement)) return;
+    jouer(...texte(e.target.value));
+    e.target.value = '';
+  }
+
+  function finComposition(e: CompositionEvent) {
+    if (!(e.target instanceof HTMLTextAreaElement)) return;
+    jouer(...texte(e.target.value));
+    e.target.value = '';
+  }
 
   $effect(() => {
     const cible = toile;
@@ -59,6 +157,11 @@
     function recevoir(recu: ArrayBuffer) {
       if (fini) return;
       const message = lireMessage(recu);
+      if (message?.genre === 'reservee') {
+        reservee = message.oui;
+        accuser();
+        return;
+      }
       if (message?.genre === 'erreur') {
         souci = message.texte;
         return;
@@ -110,9 +213,30 @@
   </div>
   {#if souci}<p class="erreur" role="alert">{souci}</p>{/if}
   {#if largeur === 0 && !souci}<p role="status">En attente de la première image…</p>{/if}
+  <p class="discret">
+    {controle ? 'Tu contrôles ce PC : clique sur l’image pour taper au clavier.' : 'Tu vois ce PC, sans le contrôler.'}
+  </p>
+  {#if reservee}
+    <p class="erreur" role="alert">
+      La fenêtre active là-bas est lancée en administrateur : Windows y ignore ta souris et ton clavier.
+    </p>
+  {/if}
   <div class="cadre">
-    <canvas bind:this={toile} style:width={largeurReelle} aria-label="Écran de {nom}"></canvas>
+    <canvas bind:this={toile} style:width={largeurReelle} aria-label="Écran de {nom}" {@attach souris}></canvas>
   </div>
+  {#if controle}
+    <textarea
+      bind:this={champ}
+      class="clavier"
+      aria-label="Clavier de {nom}"
+      autocomplete="off"
+      spellcheck="false"
+      onkeydown={enfoncee}
+      onkeyup={(e) => jouer(...relache(e.key))}
+      oninput={compose}
+      oncompositionend={finComposition}
+      onblur={() => jouer({ genre: 'relacher' })}></textarea>
+  {/if}
 </Panneau>
 
 <style>
@@ -131,6 +255,17 @@
   canvas {
     display: block;
     height: auto;
+    touch-action: none;
+  }
+
+  /* Invisible mais présent : il reçoit le clavier et compose les accents. */
+  .clavier {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    opacity: 0;
+    padding: 0;
+    border: 0;
   }
 
   .erreur {

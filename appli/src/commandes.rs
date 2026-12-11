@@ -9,7 +9,8 @@ use tauri::ipc::{Channel, InvokeResponseBody};
 use tauri::{AppHandle, State};
 
 use crate::bandeau::Pret;
-use crate::portail::{EtatVu, InvitationVue, Portail};
+use crate::portail::{EtatVu, InvitationVue, Portail, Visiteur};
+use crate::saisie::Entree;
 
 #[tauri::command]
 pub async fn etat_appairage(
@@ -54,8 +55,9 @@ pub async fn repondre_demande(
     portail: State<'_, Portail>,
     numero: u32,
     accepte: bool,
+    controle: bool,
 ) -> Result<(), String> {
-    portail.repondre(&app, &etat.dossier, numero, accepte)
+    portail.repondre(&app, &etat.dossier, numero, accepte, controle)
 }
 
 #[tauri::command]
@@ -107,9 +109,9 @@ pub async fn couper_session(
     portail.couper(&app, &etat.dossier)
 }
 
-/// Pour le bandeau : le nom du PC connecté.
+/// Pour le bandeau : le PC connecté.
 #[tauri::command]
-pub fn visiteur(portail: State<'_, Portail>) -> Option<String> {
+pub fn visiteur(portail: State<'_, Portail>) -> Option<Visiteur> {
     portail.visiteur()
 }
 
@@ -133,4 +135,16 @@ pub fn regarder(
 #[tauri::command]
 pub fn image_affichee(portail: State<'_, Portail>) {
     portail.image_affichee();
+}
+
+/// Les gestes arrivent par petits paquets, une fois par image affichée au plus.
+const GESTES_PAR_APPEL: usize = 64;
+
+#[tauri::command]
+pub fn saisir(portail: State<'_, Portail>, entrees: Vec<Entree>) -> Result<(), String> {
+    if entrees.len() > GESTES_PAR_APPEL {
+        return Err("trop de gestes d'un coup".to_owned());
+    }
+    portail.saisir(&entrees);
+    Ok(())
 }

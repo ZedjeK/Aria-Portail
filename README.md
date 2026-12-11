@@ -40,7 +40,7 @@
 
 **En construction : aucune version n'est publiée.** Le code sait appairer deux PC du même réseau local, par une
 invitation à usage unique puis un accord à l'écran, et montrer l'écran de l'un à l'autre pendant une session que tu vois
-et que tu coupes. Il ne contrôle pas encore le PC distant.
+et que tu coupes, avec la souris et le clavier si tu les accordes.
 Le plan est dans [docs/CADRAGE.md](docs/CADRAGE.md).
 
 Ce qu'il ne fera pas, par choix : ni mobile, ni macOS, ni Linux, ni compte en ligne, ni session invisible pour la
@@ -118,6 +118,10 @@ des deux côtés. Fermer l'appli, arrêter de recevoir ou oublier ce PC la coupe
 Celui qui se connecte voit l'écran principal de l'autre, ajusté à sa fenêtre ou en « Taille réelle ». Le PC regardé
 doit avoir une carte graphique capable d'encoder en H.264 ; sinon la page le dit.
 
+La personne devant le PC choisit à chaque session : « Voir seulement », ou « Accepter le contrôle » pour donner aussi sa
+souris et son clavier. Celui qui contrôle clique sur l'image pour taper ; les accents passent, que les claviers soient
+AZERTY ou QWERTY.
+
 Windows peut demander d'autoriser Aria Portail sur le réseau : réponds « réseau privé » seulement.
 
 ## Où sont tes données
@@ -194,7 +198,10 @@ Pour signaler une faille : voir [SECURITY.md](SECURITY.md).
 
 ## Limites à connaître
 
-Le contrôle à distance n'existe pas encore (voir « Ce qu'il fait »).
+Contrôle : accorder le contrôle, c'est laisser faire tout ce que tu peux faire. Ctrl + Alt + Suppr, la touche Windows,
+les demandes d'administrateur et les fenêtres lancées en administrateur restent hors d'atteinte. Pendant un contrôle,
+aucun autre PC ne peut s'appairer. Si Aria Portail est tué brutalement, une touche tenue peut rester enfoncée : appuie
+dessus une fois.
 
 Image : l'écran principal seulement, sans curseur ni son. L'écran de connexion et les demandes d'administrateur ne se
 voient pas : l'image s'y fige, puis reprend. Un écran tourné n'est pas redressé. Un texte très fin ou coloré peut

@@ -10,6 +10,7 @@ const COMMANDES_APPLI: &[&str] = &[
     "creer_invitation",
     "ouvrir_reception",
     "arreter_reception",
+    "saisir",
     "regarder",
     "image_affichee",
     "ouvrir_session",

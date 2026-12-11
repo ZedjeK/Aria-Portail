@@ -13,3 +13,4 @@ sont dans `docs/releases/`.
 - Bouton « Recevoir » : être joint par les PC appairés sans créer d'invitation.
 - Session entre PC appairés, acceptée à chaque fois, avec un bandeau au premier plan, « Couper » et le journal.
 - Voir l'écran principal du PC distant pendant la session, ajusté à la fenêtre ou en taille réelle.
+- Contrôler le PC distant à la souris et au clavier, si la personne en face l'accorde.

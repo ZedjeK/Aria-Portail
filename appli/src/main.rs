@@ -11,6 +11,7 @@ mod capture;
 mod commandes;
 mod liaison;
 mod portail;
+mod saisie;
 mod video;
 mod vue;
 
@@ -69,6 +70,7 @@ fn main() {
                 commandes::creer_invitation,
                 commandes::ouvrir_reception,
                 commandes::arreter_reception,
+                commandes::saisir,
                 commandes::regarder,
                 commandes::image_affichee,
                 commandes::ouvrir_session,

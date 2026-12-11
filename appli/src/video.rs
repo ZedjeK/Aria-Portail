@@ -3,11 +3,14 @@
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Duration;
 
-use iroh::endpoint::Connection;
+use iroh::endpoint::{Connection, RecvStream};
 use tokio::sync::mpsc;
+use tokio::task::JoinSet;
 
 use crate::capture;
+use crate::saisie::{self, Entree, Mains, Pilote};
 
 /// Au-delà, l'image annoncée est tenue pour hostile et la réception s'arrête.
 const IMAGE_MAX: usize = 16 * 1024 * 1024;
@@ -30,11 +33,22 @@ pub enum Bloc {
     Image(Image),
     /// L'autre PC ne peut pas envoyer son écran, et dit pourquoi.
     Erreur(String),
+    /// Vrai tant que la fenêtre active là-bas refuse la souris et le clavier à distance.
+    Reservee(bool),
 }
 
 const SUITE: u8 = 0;
 const CLE: u8 = 1;
 const ERREUR: u8 = 2;
+const RESERVEE: u8 = 3;
+
+/// Le premier octet d'un flux ouvert par celui qui regarde : ce qu'il porte.
+const FLUX_CLE: u8 = 1;
+const FLUX_SAISIE: u8 = 2;
+/// Gestes en attente d'être joués : au-delà, la liaison patiente.
+const GESTES_EN_ATTENTE: usize = 256;
+/// Le temps que Windows amène au premier plan la fenêtre qu'un clic vient de désigner.
+const DELAI_ACTIVATION: Duration = Duration::from_millis(60);
 
 /// Les ordres donnés à la capture depuis la liaison.
 #[derive(Default)]
@@ -73,40 +87,124 @@ fn entete(genre: u8, longueur: usize) -> Option<[u8; 5]> {
 /// Relit un en-tête : le genre et la longueur annoncée, ou rien si le message n'est pas acceptable.
 fn lire_entete([a, b, c, d, genre]: [u8; 5]) -> Option<(u8, usize)> {
     let longueur = usize::try_from(u32::from_be_bytes([a, b, c, d])).ok()?;
-    (longueur <= IMAGE_MAX && genre <= ERREUR).then_some((genre, longueur))
+    (longueur <= IMAGE_MAX && genre <= RESERVEE).then_some((genre, longueur))
 }
 
-/// Envoie l'écran de ce PC sur une session acceptée, jusqu'à sa fin. L'autre côté peut demander une image complète.
-pub async fn emettre(connexion: Connection) {
+/// Ce que le PC regardé envoie à celui qui regarde.
+enum Sortant {
+    Image(Image),
+    Erreur(String),
+    Reservee(bool),
+}
+
+/// Joue les gestes reçus, sur son propre fil, et prévient quand la fenêtre active les refuse. Quand la file se ferme,
+/// tout ce qui était enfoncé est relâché.
+fn jouer<P: Pilote>(pilote: P, mut gestes: mpsc::Receiver<Entree>, avis: mpsc::Sender<Sortant>) {
+    let mut mains = Mains::new(pilote);
+    let mut reservee = false;
+    while let Some(geste) = gestes.blocking_recv() {
+        mains.jouer(geste);
+        // Un clic ou une frappe dit à quelle fenêtre on s'adresse : inutile de vérifier à chaque mouvement.
+        if matches!(
+            geste,
+            Entree::Bouton { enfonce: false, .. } | Entree::Texte { .. } | Entree::Raccourci { .. }
+        ) {
+            std::thread::sleep(DELAI_ACTIVATION);
+            let maintenant = saisie::fenetre_active_reservee();
+            if maintenant != reservee {
+                reservee = maintenant;
+                // La session est peut-être finie : personne à prévenir.
+                let _ = avis.blocking_send(Sortant::Reservee(reservee));
+            }
+        }
+    }
+}
+
+/// Lit les gestes d'un flux jusqu'à sa fin. Faux si l'autre envoie autre chose que des gestes.
+async fn lire_gestes(mut flux: RecvStream, gestes: mpsc::Sender<Entree>) -> bool {
+    loop {
+        let mut genre = [0u8; 1];
+        if flux.read_exact(&mut genre).await.is_err() {
+            return true;
+        }
+        let [genre] = genre;
+        let Some(longueur) = saisie::longueur(genre) else {
+            return false;
+        };
+        let mut tampon = [0u8; 4];
+        let Some(contenu) = tampon.get_mut(..longueur) else {
+            return false;
+        };
+        if flux.read_exact(contenu).await.is_err() {
+            return true;
+        }
+        let Some(geste) = Entree::lire(genre, contenu) else {
+            return false;
+        };
+        if gestes.send(geste).await.is_err() {
+            return true;
+        }
+    }
+}
+
+/// Envoie l'écran de ce PC sur une session acceptée, jusqu'à sa fin. La souris et le clavier de l'autre ne sont lus
+/// que si `controle` a été accordé ici.
+pub async fn emettre(connexion: Connection, controle: bool) {
     let Ok(mut envoi) = connexion.open_uni().await else {
         return;
     };
     let ordres = Arc::new(Ordres::default());
-    let (file, mut recue) = mpsc::channel::<Result<Image, String>>(EN_ATTENTE);
-    let pour_la_capture = ordres.clone();
+    let (file, mut recue) = mpsc::channel::<Sortant>(EN_ATTENTE);
+    let (pour_la_capture, images) = (ordres.clone(), file.clone());
     std::thread::spawn(move || {
-        let resultat = capture::diffuser(&pour_la_capture, |image| file.blocking_send(Ok(image)).is_ok());
+        let resultat = capture::diffuser(&pour_la_capture, |image| {
+            images.blocking_send(Sortant::Image(image)).is_ok()
+        });
         if let Err(raison) = resultat {
             // La session est peut-être déjà finie : personne à prévenir.
-            let _ = file.blocking_send(Err(raison));
+            let _ = images.blocking_send(Sortant::Erreur(raison));
         }
     });
-    // Chaque flux à sens unique ouvert par l'autre côté demande une image complète.
-    let demandes = {
-        let (connexion, ordres) = (connexion.clone(), ordres.clone());
-        tokio::spawn(async move {
-            while let Ok(mut demande) = connexion.accept_uni().await {
-                if demande.read_to_end(8).await.is_ok() {
-                    ordres.cle.store(true, Ordering::Relaxed);
-                }
+    // Sans le droit de contrôler, il n'existe ni fil de saisie ni file : un geste reçu n'a nulle part où aller.
+    let mut gestes = controle.then(|| {
+        let (gestes, a_jouer) = mpsc::channel(GESTES_EN_ATTENTE);
+        std::thread::spawn(move || jouer(saisie::PiloteWindows, a_jouer, file));
+        gestes
+    });
+    let ouverts = connexion.clone();
+    let demandes = ordres.clone();
+    let flux = async move {
+        // Les lectures en cours sont abandonnées avec ce bloc : la file des gestes se ferme alors, et tout est
+        // relâché.
+        let mut lectures = JoinSet::new();
+        while let Ok(mut flux) = ouverts.accept_uni().await {
+            let mut genre = [0u8; 1];
+            if flux.read_exact(&mut genre).await.is_err() {
+                continue;
             }
-        })
+            match genre {
+                [FLUX_CLE] => demandes.cle.store(true, Ordering::Relaxed),
+                // Un seul flux de gestes par session.
+                [FLUX_SAISIE] => {
+                    if let Some(gestes) = gestes.take() {
+                        let connexion = ouverts.clone();
+                        lectures.spawn(async move {
+                            if !lire_gestes(flux, gestes).await {
+                                connexion.close(0u32.into(), b"");
+                            }
+                        });
+                    }
+                }
+                _ => {}
+            }
+        }
     };
     let envois = async {
         while let Some(message) = recue.recv().await {
             let (genre, octets) = match message {
-                Ok(image) => (if image.cle { CLE } else { SUITE }, image.octets),
-                Err(raison) => (ERREUR, raison.into_bytes()),
+                Sortant::Image(image) => (if image.cle { CLE } else { SUITE }, image.octets),
+                Sortant::Erreur(raison) => (ERREUR, raison.into_bytes()),
+                Sortant::Reservee(oui) => (RESERVEE, vec![u8::from(oui)]),
             };
             let Some(entete) = entete(genre, octets.len()) else {
                 break;
@@ -118,11 +216,11 @@ pub async fn emettre(connexion: Connection) {
     };
     tokio::select! {
         () = envois => {}
+        () = flux => {}
         _ = connexion.closed() => {}
     }
     // La coupure arrête la capture sur-le-champ.
     ordres.arret.store(true, Ordering::Relaxed);
-    demandes.abort();
 }
 
 /// Reçoit l'écran de l'autre PC et le remet à `puits`, jusqu'à la fin de la session ou à ce que le puits se ferme.
@@ -145,6 +243,8 @@ pub async fn recevoir(connexion: Connection, puits: mpsc::Sender<Bloc>) {
         }
         let bloc = if genre == ERREUR {
             Bloc::Erreur(String::from_utf8_lossy(&contenu).chars().take(300).collect())
+        } else if genre == RESERVEE {
+            Bloc::Reservee(contenu.first() == Some(&1))
         } else {
             Bloc::Image(Image {
                 cle: genre == CLE,
@@ -160,10 +260,25 @@ pub async fn recevoir(connexion: Connection, puits: mpsc::Sender<Bloc>) {
 /// Demande à l'autre côté une image complète : le décodeur vient de repartir de zéro.
 pub async fn demander_image_cle(connexion: &Connection) {
     if let Ok(mut demande) = connexion.open_uni().await
-        && demande.write_all(&[CLE]).await.is_ok()
+        && demande.write_all(&[FLUX_CLE]).await.is_ok()
     {
         // Une demande perdue avec la session n'a plus d'objet.
         let _ = demande.finish();
+    }
+}
+
+/// Ouvre le flux des gestes et y envoie ceux de la file, jusqu'à la fin de la session.
+pub async fn envoyer_gestes(connexion: Connection, mut gestes: mpsc::Receiver<Entree>) {
+    let Ok(mut flux) = connexion.open_uni().await else {
+        return;
+    };
+    if flux.write_all(&[FLUX_SAISIE]).await.is_err() {
+        return;
+    }
+    while let Some(geste) = gestes.recv().await {
+        if flux.write_all(&geste.octets()).await.is_err() {
+            return;
+        }
     }
 }
 
@@ -193,5 +308,6 @@ mod tests {
         assert_eq!(lire_entete(entete(CLE, 12).unwrap()), Some((CLE, 12)));
         assert_eq!(lire_entete(entete(CLE, IMAGE_MAX + 1).unwrap()), None);
         assert_eq!(lire_entete([0, 0, 0, 1, 9]), None);
+        assert_eq!(lire_entete([0, 0, 0, 1, RESERVEE]), Some((RESERVEE, 1)));
     }
 }

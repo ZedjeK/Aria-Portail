@@ -121,7 +121,8 @@
 {#if etat?.session}
   <Panneau titre="Session en cours">
     <p role="status">
-      {#if etat.session.recue}<strong>{etat.session.nom}</strong> est connecté à ce PC.
+      {#if etat.session.recue}<strong>{etat.session.nom}</strong>
+        {etat.session.controle ? 'contrôle ce PC.' : 'voit ce PC.'}
       {:else}Tu es connecté à <strong>{etat.session.nom}</strong>.{/if}
     </p>
     <div class="actions">

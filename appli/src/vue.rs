@@ -8,6 +8,7 @@ use iroh::endpoint::Connection;
 use tauri::ipc::{Channel, InvokeResponseBody};
 use tokio::sync::{Notify, mpsc};
 
+use crate::saisie::Entree;
 use crate::video::{self, Bloc};
 
 const EN_VOL_MAX: u32 = 3;
@@ -18,6 +19,9 @@ const SILENCE_MAX: Duration = Duration::from_secs(1);
 const SUITE: u8 = 0;
 const CLE: u8 = 1;
 const ERREUR: u8 = 2;
+const RESERVEE: u8 = 3;
+/// Gestes en attente de départ ; au-delà, ils sont perdus plutôt que joués en retard.
+const GESTES_EN_ATTENTE: usize = 128;
 
 #[derive(Default)]
 struct Etat {
@@ -33,6 +37,8 @@ struct Etat {
 pub struct Vue {
     etat: Mutex<Etat>,
     change: Notify,
+    /// La file des gestes de la session en cours, si le contrôle est accordé.
+    gestes: Mutex<Option<mpsc::Sender<Entree>>>,
 }
 
 impl Vue {
@@ -97,6 +103,7 @@ impl Vue {
                 (if image.cle { CLE } else { SUITE }, image.octets)
             }
             Bloc::Erreur(raison) => (ERREUR, raison.into_bytes()),
+            Bloc::Reservee(oui) => (RESERVEE, vec![u8::from(oui)]),
         };
         let mut message = Vec::with_capacity(contenu.len() + 1);
         message.push(genre);
@@ -108,8 +115,28 @@ impl Vue {
         }
     }
 
-    /// Reçoit l'écran de la session jusqu'à sa fin.
-    pub async fn suivre(&self, connexion: Connection) {
+    fn file_des_gestes(&self) -> MutexGuard<'_, Option<mpsc::Sender<Entree>>> {
+        self.gestes.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Envoie les gestes de la personne qui contrôle ; sans effet hors d'une session qui l'accorde.
+    pub fn saisir(&self, entrees: &[Entree]) {
+        let file = self.file_des_gestes().clone();
+        if let Some(file) = file {
+            for entree in entrees {
+                // File pleine : la liaison ne suit pas, le geste est perdu.
+                let _ = file.try_send(*entree);
+            }
+        }
+    }
+
+    /// Reçoit l'écran de la session jusqu'à sa fin, et porte les gestes si le contrôle est accordé.
+    pub async fn suivre(&self, connexion: Connection, controle: bool) {
+        let envoi_des_gestes = controle.then(|| {
+            let (file, a_envoyer) = mpsc::channel(GESTES_EN_ATTENTE);
+            *self.file_des_gestes() = Some(file);
+            tauri::async_runtime::spawn(video::envoyer_gestes(connexion.clone(), a_envoyer))
+        });
         // La fenêtre a pu donner son canal avant que cette tâche démarre : rien à remettre à zéro ici.
         let (puits, mut recus) = mpsc::channel(2);
         let remises = async {
@@ -133,5 +160,9 @@ impl Vue {
             _ = connexion.closed() => {}
         }
         *self.etat() = Etat::default();
+        *self.file_des_gestes() = None;
+        if let Some(envoi) = envoi_des_gestes {
+            envoi.abort();
+        }
     }
 }

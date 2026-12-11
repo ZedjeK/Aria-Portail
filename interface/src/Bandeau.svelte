@@ -7,6 +7,7 @@
   import { bandeauPret, couperSession, visiteur } from './api';
 
   let nom = $state('');
+  let controle = $state(false);
   let erreur = $state('');
 
   async function couper() {
@@ -19,7 +20,10 @@
 
   $effect(() => {
     visiteur()
-      .then((n) => (nom = n ?? ''))
+      .then((v) => {
+        nom = v?.nom ?? '';
+        controle = v?.controle ?? false;
+      })
       .then(() => bandeauPret())
       .catch((e: unknown) => (erreur = messageErreur(e)));
   });
@@ -27,7 +31,8 @@
 
 <div class="bandeau" data-tauri-drag-region role="status">
   <span class="texte" data-tauri-drag-region>
-    {#if erreur}{erreur}{:else}<strong>{nom || 'Un PC appairé'}</strong> est connecté à ce PC{/if}
+    {#if erreur}{erreur}{:else}<strong>{nom || 'Un PC appairé'}</strong>
+      {controle ? 'contrôle ce PC' : 'voit ce PC'}{/if}
   </span>
   <Bouton genre="principal" petit onclick={() => void couper()}>Couper</Bouton>
 </div>
