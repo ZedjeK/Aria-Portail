@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-oublier-appareil"
+description = "Enables the oublier_appareil command without any pre-configured scope."
+commands.allow = ["oublier_appareil"]
+
+[[permission]]
+identifier = "deny-oublier-appareil"
+description = "Denies the oublier_appareil command without any pre-configured scope."
+commands.deny = ["oublier_appareil"]

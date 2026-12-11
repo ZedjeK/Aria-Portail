@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-repondre-demande"
+description = "Enables the repondre_demande command without any pre-configured scope."
+commands.allow = ["repondre_demande"]
+
+[[permission]]
+identifier = "deny-repondre-demande"
+description = "Denies the repondre_demande command without any pre-configured scope."
+commands.deny = ["repondre_demande"]

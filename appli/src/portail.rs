@@ -1,0 +1,453 @@
+//! L'appairage dans l'appli : la clé de ce PC, la réception (ouverte seulement quand tu la demandes), la demande
+//! montrée à l'écran et la liste des appareils. Les règles sont dans [`crate::appairage`], le réseau dans
+//! [`crate::liaison`].
+
+use std::net::{Ipv4Addr, SocketAddr};
+use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+
+use aria_coeur::Dossier;
+use aria_coeur::fenetre;
+use aria_coeur::journal;
+use aria_coeur::secrets::{Coffre, Dpapi};
+use iroh::{Endpoint, EndpointAddr, EndpointId, SecretKey, TransportAddr, Watcher};
+use serde::Serialize;
+use tauri::{AppHandle, Emitter};
+use tokio::sync::oneshot;
+
+use crate::appairage::{self, Appareil, Appareils, Guichet, Invitation};
+use crate::liaison::{self, Hote, Reponse};
+
+/// Le port d'écoute, annoncé dans la fiche.
+pub const PORT: u16 = 47900;
+/// L'événement qui dit à l'interface de relire l'état.
+const EVENEMENT: &str = "portail-change";
+/// La clé de ce PC, dans le coffre chiffré.
+const SECRET_CLE: &str = "cle-appareil";
+const JOURNAL: &str = "appairage";
+/// Le temps laissé à Windows pour donner les adresses du PC.
+const DELAI_ADRESSES: Duration = Duration::from_secs(3);
+
+/// Une demande en attente de ta réponse.
+struct EnCours {
+    numero: u32,
+    nom: String,
+    empreinte: String,
+    reponse: Option<oneshot::Sender<bool>>,
+}
+
+/// Ce que partagent les commandes et la réception.
+struct Coeur {
+    app: AppHandle,
+    dossier: Dossier,
+    cle: SecretKey,
+    guichet: Mutex<Guichet>,
+    appareils: Mutex<Appareils>,
+    demande: Mutex<Option<EnCours>>,
+    numero: AtomicU32,
+}
+
+/// L'état de l'appli, rangé dans Tauri.
+#[derive(Default)]
+pub struct Portail {
+    coeur: OnceLock<Arc<Coeur>>,
+    reception: tokio::sync::Mutex<Option<Endpoint>>,
+}
+
+#[derive(Serialize)]
+pub struct DemandeVue {
+    numero: u32,
+    nom: String,
+    empreinte: String,
+}
+
+#[derive(Serialize)]
+pub struct AppareilVu {
+    cle: String,
+    nom: String,
+    empreinte: String,
+    /// Secondes depuis 1970.
+    ajoute: u64,
+    /// Ce PC-ci sait où le joindre.
+    joignable: bool,
+}
+
+/// Tout ce que montre la page.
+#[derive(Serialize)]
+pub struct EtatVu {
+    nom: String,
+    empreinte: String,
+    reception: bool,
+    /// Secondes restantes de l'invitation en cours.
+    invitation: Option<u64>,
+    demande: Option<DemandeVue>,
+    appareils: Vec<AppareilVu>,
+}
+
+#[derive(Serialize)]
+pub struct InvitationVue {
+    texte: String,
+    secondes: u64,
+}
+
+/// Un verrou dont un fil a paniqué reste utilisable : l'exe s'arrête de toute façon sur une panique.
+fn verrou<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
+    m.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+fn nom_du_pc() -> String {
+    appairage::nettoyer_nom(&std::env::var("COMPUTERNAME").unwrap_or_default())
+}
+
+fn secondes_depuis_1970() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs())
+}
+
+/// La clé de ce PC : relue du coffre, ou créée au premier usage.
+fn cle_du_pc(dossier: &Dossier) -> Result<SecretKey, String> {
+    let coffre = Coffre::du_dossier(dossier, &Dpapi);
+    let gardee = coffre.lire(SECRET_CLE).map_err(|e| e.to_string())?;
+    if let Some(octets) = gardee.as_deref().and_then(appairage::depuis_hexa)
+        && let Ok(octets) = <[u8; 32]>::try_from(octets)
+    {
+        return Ok(SecretKey::from_bytes(&octets));
+    }
+    let neuve = SecretKey::generate();
+    coffre
+        .enregistrer(SECRET_CLE, &appairage::hexa(&neuve.to_bytes()))
+        .map_err(|e| format!("la clé de ce PC n'a pas pu être enregistrée : {e}"))?;
+    journal::consigner(dossier, JOURNAL, "clé créée pour ce PC");
+    Ok(neuve)
+}
+
+impl Coeur {
+    fn signaler(&self) {
+        // Sans fenêtre à prévenir, rien à faire.
+        let _ = self.app.emit(EVENEMENT, ());
+    }
+
+    fn noter(&self, bilan: &str) {
+        journal::consigner(&self.dossier, JOURNAL, bilan);
+    }
+
+    fn retenir(&self, cle: String, nom: &str, adresses: Vec<SocketAddr>) -> Result<(), String> {
+        let nom = appairage::nettoyer_nom(nom);
+        let appareil = Appareil {
+            cle,
+            nom: nom.clone(),
+            ajoute: secondes_depuis_1970(),
+            adresses,
+        };
+        verrou(&self.appareils)
+            .adopter(appareil)
+            .map_err(|e| e.to_string())?;
+        self.noter(&format!("PC appairé : {nom}"));
+        self.signaler();
+        Ok(())
+    }
+}
+
+/// La réception côté appli : les décisions passent par ici.
+struct Reception(Arc<Coeur>);
+
+/// Retire la demande de l'écran quand elle n'attend plus de réponse (délai passé, liaison coupée).
+struct Retrait<'a>(&'a Coeur, u32);
+
+impl Drop for Retrait<'_> {
+    fn drop(&mut self) {
+        let mut demande = verrou(&self.0.demande);
+        if demande.as_ref().is_some_and(|d| d.numero == self.1) {
+            *demande = None;
+        }
+        drop(demande);
+        self.0.signaler();
+    }
+}
+
+impl Hote for Reception {
+    fn connu(&self, cle: &EndpointId) -> bool {
+        verrou(&self.0.appareils).trouver(&cle.to_string()).is_some()
+    }
+
+    fn presenter(&self, secret: &[u8; 32]) -> bool {
+        let accepte = verrou(&self.0.guichet).presenter(secret, Instant::now());
+        if !accepte {
+            self.0
+                .noter("demande refusée : invitation inconnue, périmée ou déjà utilisée");
+        }
+        self.0.signaler();
+        accepte
+    }
+
+    async fn demander(&self, cle: EndpointId, nom: &str) -> bool {
+        let coeur = &*self.0;
+        let numero = coeur.numero.fetch_add(1, Ordering::Relaxed);
+        let (envoi, reponse) = oneshot::channel();
+        {
+            let mut demande = verrou(&coeur.demande);
+            if demande.is_some() {
+                return false;
+            }
+            *demande = Some(EnCours {
+                numero,
+                nom: appairage::nettoyer_nom(nom),
+                empreinte: appairage::empreinte(&cle.to_string()),
+                reponse: Some(envoi),
+            });
+        }
+        let _retrait = Retrait(coeur, numero);
+        coeur.signaler();
+        fenetre::ramener(&coeur.app);
+        let accord = reponse.await.unwrap_or(false);
+        if !accord {
+            coeur.noter(&format!("demande refusée : {}", appairage::nettoyer_nom(nom)));
+        }
+        accord
+    }
+
+    fn adopter(&self, cle: EndpointId, nom: &str) -> bool {
+        match self.0.retenir(cle.to_string(), nom, Vec::new()) {
+            Ok(()) => true,
+            Err(e) => {
+                self.0.noter(&e);
+                false
+            }
+        }
+    }
+
+    fn nom(&self) -> String {
+        nom_du_pc()
+    }
+}
+
+/// Les adresses privées de ce PC, une fois que Windows les a données.
+async fn adresses_locales(point: &Endpoint) -> Vec<SocketAddr> {
+    let mut suivi = point.watch_addr();
+    let fin = Instant::now() + DELAI_ADRESSES;
+    loop {
+        let adresses: Vec<SocketAddr> = suivi
+            .get()
+            .ip_addrs()
+            .filter(|a| appairage::est_privee(a.ip()))
+            .take(appairage::ADRESSES_MAX)
+            .copied()
+            .collect();
+        let reste = fin.saturating_duration_since(Instant::now());
+        if !adresses.is_empty() || reste.is_zero() {
+            return adresses;
+        }
+        if !matches!(tokio::time::timeout(reste, suivi.updated()).await, Ok(Ok(_))) {
+            return adresses;
+        }
+    }
+}
+
+impl Portail {
+    fn coeur(&self, app: &AppHandle, dossier: &Dossier) -> Result<Arc<Coeur>, String> {
+        if let Some(coeur) = self.coeur.get() {
+            return Ok(coeur.clone());
+        }
+        let cle = cle_du_pc(dossier)?;
+        let (appareils, ecarte) = Appareils::charger(dossier.racine().join("appareils.json"));
+        if ecarte.is_some() {
+            journal::consigner(
+                dossier,
+                JOURNAL,
+                "appareils.json illisible : mis de côté, la liste repart à vide",
+            );
+        }
+        let coeur = Coeur {
+            app: app.clone(),
+            dossier: dossier.clone(),
+            cle,
+            guichet: Mutex::default(),
+            appareils: Mutex::new(appareils),
+            demande: Mutex::default(),
+            numero: AtomicU32::new(1),
+        };
+        Ok(self.coeur.get_or_init(|| Arc::new(coeur)).clone())
+    }
+
+    pub async fn etat(&self, app: &AppHandle, dossier: &Dossier) -> Result<EtatVu, String> {
+        let coeur = self.coeur(app, dossier)?;
+        let reception = self.reception.lock().await.is_some();
+        let invitation = verrou(&coeur.guichet).reste(Instant::now()).map(|d| d.as_secs());
+        let demande = verrou(&coeur.demande).as_ref().map(|d| DemandeVue {
+            numero: d.numero,
+            nom: d.nom.clone(),
+            empreinte: d.empreinte.clone(),
+        });
+        let appareils = verrou(&coeur.appareils)
+            .liste()
+            .iter()
+            .map(|a| AppareilVu {
+                cle: a.cle.clone(),
+                nom: a.nom.clone(),
+                empreinte: appairage::empreinte(&a.cle),
+                ajoute: a.ajoute,
+                joignable: !a.adresses.is_empty(),
+            })
+            .collect();
+        Ok(EtatVu {
+            nom: nom_du_pc(),
+            empreinte: appairage::empreinte(&coeur.cle.public().to_string()),
+            reception,
+            invitation,
+            demande,
+            appareils,
+        })
+    }
+
+    /// Ouvre la réception si elle ne l'est pas, puis une invitation neuve.
+    pub async fn inviter(&self, app: &AppHandle, dossier: &Dossier) -> Result<InvitationVue, String> {
+        let coeur = self.coeur(app, dossier)?;
+        let mut reception = self.reception.lock().await;
+        let point = match reception.as_ref() {
+            Some(point) => point.clone(),
+            None => {
+                let adresse = SocketAddr::from((Ipv4Addr::UNSPECIFIED, PORT));
+                let point = liaison::point_d_acces(coeur.cle.clone(), adresse)
+                    .await
+                    .map_err(|e| e.to_string())?;
+                tauri::async_runtime::spawn(liaison::servir(
+                    point.clone(),
+                    Arc::new(Reception(coeur.clone())),
+                ));
+                coeur.noter("réception ouverte");
+                reception.insert(point).clone()
+            }
+        };
+        let adresses = adresses_locales(&point).await;
+        if adresses.is_empty() {
+            return Err("ce PC n'a aucune adresse de réseau local : vérifie qu'il est connecté".to_owned());
+        }
+        // Une clé neuve, jamais utilisée comme clé, sert de source d'aléa pour le secret.
+        let secret = SecretKey::generate().to_bytes();
+        verrou(&coeur.guichet).ouvrir(secret, Instant::now());
+        coeur.noter("invitation créée");
+        let invitation = Invitation {
+            cle: coeur.cle.public(),
+            secret,
+            adresses,
+        };
+        Ok(InvitationVue {
+            texte: invitation.texte(),
+            secondes: appairage::VALIDITE.as_secs(),
+        })
+    }
+
+    pub async fn arreter(&self, app: &AppHandle, dossier: &Dossier) -> Result<(), String> {
+        let coeur = self.coeur(app, dossier)?;
+        let point = self.reception.lock().await.take();
+        verrou(&coeur.guichet).fermer();
+        // Abandonner la demande en cours répond « non ».
+        *verrou(&coeur.demande) = None;
+        if let Some(point) = point {
+            point.close().await;
+            coeur.noter("réception fermée");
+        }
+        coeur.signaler();
+        Ok(())
+    }
+
+    pub fn repondre(
+        &self,
+        app: &AppHandle,
+        dossier: &Dossier,
+        numero: u32,
+        accepte: bool,
+    ) -> Result<(), String> {
+        let coeur = self.coeur(app, dossier)?;
+        let envoi = verrou(&coeur.demande)
+            .as_mut()
+            .filter(|d| d.numero == numero)
+            .and_then(|d| d.reponse.take());
+        match envoi.map(|e| e.send(accepte)) {
+            Some(Ok(())) => Ok(()),
+            _ => Err("cette demande n'attend plus de réponse".to_owned()),
+        }
+    }
+
+    /// Colle une invitation reçue : rend le nom du PC appairé.
+    pub async fn rejoindre(&self, app: &AppHandle, dossier: &Dossier, texte: &str) -> Result<String, String> {
+        let coeur = self.coeur(app, dossier)?;
+        let invitation = Invitation::lire(texte).map_err(|e| e.to_string())?;
+        if invitation.cle == coeur.cle.public() {
+            return Err("c'est l'invitation de ce PC : colle-la sur l'autre".to_owned());
+        }
+        // Réseau local seulement : une adresse publique dans l'invitation n'est jamais jointe.
+        let adresses: Vec<SocketAddr> = invitation
+            .adresses
+            .iter()
+            .copied()
+            .filter(|a| appairage::est_privee(a.ip()))
+            .collect();
+        if adresses.is_empty() {
+            return Err("cette invitation ne contient aucune adresse de réseau local".to_owned());
+        }
+        let reponse = self
+            .joindre(&coeur, invitation.cle, &adresses, Some(invitation.secret))
+            .await?;
+        match reponse {
+            Reponse::Accepte { nom } => {
+                let nom = appairage::nettoyer_nom(&nom);
+                coeur.retenir(invitation.cle.to_string(), &nom, adresses)?;
+                Ok(nom)
+            }
+            Reponse::Refuse => Err("la personne devant l'autre PC a refusé, ou n'a pas répondu".to_owned()),
+        }
+    }
+
+    /// Vérifie qu'un PC appairé répond et nous reconnaît.
+    pub async fn tester(&self, app: &AppHandle, dossier: &Dossier, cle: &str) -> Result<String, String> {
+        let coeur = self.coeur(app, dossier)?;
+        let appareil = verrou(&coeur.appareils)
+            .trouver(cle)
+            .cloned()
+            .ok_or("cet appareil n'est plus dans la liste")?;
+        let identite: EndpointId = appareil
+            .cle
+            .parse()
+            .map_err(|_| "la clé de cet appareil est abîmée")?;
+        match self.joindre(&coeur, identite, &appareil.adresses, None).await? {
+            Reponse::Accepte { .. } => Ok(format!("{} répond et reconnaît ce PC.", appareil.nom)),
+            Reponse::Refuse => Err(format!("{} a refusé la liaison.", appareil.nom)),
+        }
+    }
+
+    async fn joindre(
+        &self,
+        coeur: &Coeur,
+        cle: EndpointId,
+        adresses: &[SocketAddr],
+        secret: Option<[u8; 32]>,
+    ) -> Result<Reponse, String> {
+        let local = SocketAddr::from((Ipv4Addr::UNSPECIFIED, 0));
+        let point = liaison::point_d_acces(coeur.cle.clone(), local)
+            .await
+            .map_err(|e| e.to_string())?;
+        let cible = EndpointAddr::from_parts(cle, adresses.iter().copied().map(TransportAddr::Ip));
+        let reponse = liaison::se_presenter(&point, cible, secret, &nom_du_pc()).await;
+        point.close().await;
+        reponse.map_err(|e| e.to_string())
+    }
+
+    pub fn oublier(&self, app: &AppHandle, dossier: &Dossier, cle: &str) -> Result<(), String> {
+        let coeur = self.coeur(app, dossier)?;
+        let nom = {
+            let mut appareils = verrou(&coeur.appareils);
+            let nom = appareils
+                .trouver(cle)
+                .map(|a| a.nom.clone())
+                .ok_or("cet appareil n'est plus dans la liste")?;
+            appareils.oublier(cle).map_err(|e| e.to_string())?;
+            nom
+        };
+        coeur.noter(&format!("PC oublié : {nom}"));
+        coeur.signaler();
+        Ok(())
+    }
+}

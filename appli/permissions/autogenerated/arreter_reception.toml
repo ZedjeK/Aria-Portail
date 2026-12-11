@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-arreter-reception"
+description = "Enables the arreter_reception command without any pre-configured scope."
+commands.allow = ["arreter_reception"]
+
+[[permission]]
+identifier = "deny-arreter-reception"
+description = "Denies the arreter_reception command without any pre-configured scope."
+commands.deny = ["arreter_reception"]
