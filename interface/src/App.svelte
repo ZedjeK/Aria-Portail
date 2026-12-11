@@ -8,9 +8,14 @@
   import logo from './logo.svg';
   import Accueil from './pages/Accueil.svelte';
   import DemandeRecue from './pages/DemandeRecue.svelte';
+  import Ecran from './pages/Ecran.svelte';
   import { portail } from './portail.svelte';
 
-  const familles: Famille[] = [{ titre: 'Travail', pages: [{ id: 'accueil', titre: 'Mes PC' }] }];
+  /** Vrai quand tu regardes l'écran d'un autre PC : la page prend alors toute la largeur. */
+  const regarde = $derived(portail.etat?.session?.recue === false);
+  const familles: Famille[] = $derived([
+    { titre: 'Travail', pages: [{ id: 'accueil', titre: 'Mes PC', pleine: regarde }] },
+  ]);
 
   $effect(() => portail.suivre());
 
@@ -40,7 +45,11 @@
 <Fenetre {logo} {familles} {pastilles} {motif}>
   {#snippet contenu(page, outils)}
     {#if page === 'accueil'}
-      <Accueil identite={outils.identite} signaler={outils.signaler} />
+      {#if regarde}
+        <Ecran signaler={outils.signaler} />
+      {:else}
+        <Accueil identite={outils.identite} signaler={outils.signaler} />
+      {/if}
     {/if}
     <DemandeRecue signaler={outils.signaler} />
   {/snippet}

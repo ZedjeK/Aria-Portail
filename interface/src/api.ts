@@ -1,7 +1,7 @@
 // Les commandes Rust de l'appli que l'interface peut appeler (appli\src\commandes.rs), avec leurs types. Celles du
 // socle viennent du paquet aria-interface. Une commande ajoutée ici doit aussi l'être dans appli\build.rs et dans
 // appli\capabilities\principale.json.
-import { invoke } from '@tauri-apps/api/core';
+import { Channel, invoke } from '@tauri-apps/api/core';
 import { listen, type UnlistenFn } from '@tauri-apps/api/event';
 
 /** Un autre PC attend ta réponse : pour s'appairer, ou pour ouvrir une session. */
@@ -66,6 +66,15 @@ export const couperSession = (): Promise<void> => invoke<void>('couper_session')
 export const visiteur = (): Promise<string | null> => invoke<string | null>('visiteur');
 /** Le bandeau est affiché : la session peut commencer. */
 export const bandeauPret = (): Promise<void> => invoke<void>('bandeau_pret');
+
+/** Donne au cœur le canal par lequel l'écran de la session arrive, un message par image. */
+export function regarder(recevoir: (message: ArrayBuffer) => void): Promise<void> {
+  const canal = new Channel<ArrayBuffer>();
+  canal.onmessage = recevoir;
+  return invoke<void>('regarder', { canal });
+}
+/** Une image a été affichée : le cœur peut en remettre une autre. */
+export const imageAffichee = (): Promise<void> => invoke<void>('image_affichee');
 
 /** Prévient quand l'état a changé ; rend la fonction qui arrête d'écouter. */
 export const ecouterPortail = (rappel: () => void): Promise<UnlistenFn> => listen('portail-change', () => rappel());

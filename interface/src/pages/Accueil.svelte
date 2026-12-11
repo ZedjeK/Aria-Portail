@@ -122,7 +122,7 @@
   <Panneau titre="Session en cours">
     <p role="status">
       {#if etat.session.recue}<strong>{etat.session.nom}</strong> est connecté à ce PC.
-      {:else}Tu es connecté à <strong>{etat.session.nom}</strong>. Son écran n'est pas encore affiché.{/if}
+      {:else}Tu es connecté à <strong>{etat.session.nom}</strong>.{/if}
     </p>
     <div class="actions">
       <Bouton desactive={occupe} onclick={couper}>Couper</Bouton>
