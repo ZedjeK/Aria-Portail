@@ -108,6 +108,8 @@ Pour appairer deux PC du même réseau local :
 2. sur l'autre PC, colle-la sous « Rejoindre un PC » et clique sur « Appairer » ;
 3. sur le PC à joindre, clique sur « Accepter ».
 
+Après un redémarrage, « Recevoir » rend ce PC joignable par les PC déjà appairés, sans nouvelle invitation.
+
 Windows peut demander d'autoriser Aria Portail sur le réseau : réponds « réseau privé » seulement.
 
 ## Où sont tes données
@@ -169,7 +171,7 @@ de `sauvegardes\versions\<version>\` à la place de ceux de l'appli.
 - **Connexions sortantes** : `api.github.com` pour chercher une mise à jour (si
   la case est cochée), puis `github.com` et son serveur de fichiers pour la
   télécharger, sur ton clic ; l'autre PC, sur ton réseau local (port UDP 47900), à ta demande.
-- **Écoute** : le port UDP 47900, seulement de « Créer une invitation » à « Arrêter de recevoir » ou à la fermeture.
+- **Écoute** : le port UDP 47900, seulement de « Créer une invitation » ou « Recevoir » à « Arrêter de recevoir » ou à la fermeture.
   Une connexion venant d'une adresse publique est refusée. La liaison est chiffrée de bout en bout (QUIC, TLS 1.3),
   sans relais ni annuaire extérieur.
 - **Secrets** : chiffrés avec la protection des données de Windows (DPAPI) pour

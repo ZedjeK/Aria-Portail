@@ -8,6 +8,7 @@
 const COMMANDES_APPLI: &[&str] = &[
     "etat_appairage",
     "creer_invitation",
+    "ouvrir_reception",
     "arreter_reception",
     "repondre_demande",
     "rejoindre",

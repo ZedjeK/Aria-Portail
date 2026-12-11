@@ -40,6 +40,8 @@ export interface Invitation {
 
 export const etatAppairage = (): Promise<EtatAppairage> => invoke<EtatAppairage>('etat_appairage');
 export const creerInvitation = (): Promise<Invitation> => invoke<Invitation>('creer_invitation');
+/** Écoute le réseau local pour les PC déjà appairés, sans invitation. */
+export const ouvrirReception = (): Promise<void> => invoke<void>('ouvrir_reception');
 export const arreterReception = (): Promise<void> => invoke<void>('arreter_reception');
 export const repondreDemande = (numero: number, accepte: boolean): Promise<void> =>
   invoke<void>('repondre_demande', { numero, accepte });

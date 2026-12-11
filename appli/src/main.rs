@@ -46,6 +46,7 @@ fn main() {
             tauri::generate_handler![
                 commandes::etat_appairage,
                 commandes::creer_invitation,
+                commandes::ouvrir_reception,
                 commandes::arreter_reception,
                 commandes::repondre_demande,
                 commandes::rejoindre,

@@ -3,7 +3,7 @@
 -->
 <script lang="ts">
   import { ASavoir, Bouton, Dialogue, Panneau, messageErreur, type Identite } from 'aria-interface';
-  import { arreterReception, oublierAppareil, rejoindre, testerLiaison, type Appareil } from '../api';
+  import { arreterReception, oublierAppareil, ouvrirReception, rejoindre, testerLiaison, type Appareil } from '../api';
   import { portail } from '../portail.svelte';
 
   interface Props {
@@ -50,6 +50,12 @@
     faire(async () => {
       await navigator.clipboard.writeText(portail.invitation?.texte ?? '');
       return 'Invitation copiée.';
+    });
+
+  const recevoir = () =>
+    faire(async () => {
+      await ouvrirReception();
+      return 'Réception ouverte pour tes PC appairés.';
     });
 
   const arreter = () =>
@@ -101,10 +107,17 @@
   {:else if etat?.reception}
     <p>La réception est ouverte : les PC appairés te trouvent tant qu'Aria Portail reste lancé.</p>
   {:else}
-    <p class="discret">La réception est fermée : aucun PC ne peut te joindre.</p>
+    <p class="discret">
+      La réception est fermée : aucun PC ne peut te joindre.
+      {#if etat && etat.appareils.length > 0}« Recevoir » l'ouvre aux seuls PC déjà appairés.{/if}
+    </p>
   {/if}
   <div class="actions">
-    {#if etat?.reception}<Bouton desactive={occupe} onclick={arreter}>Arrêter de recevoir</Bouton>{/if}
+    {#if etat?.reception}
+      <Bouton desactive={occupe} onclick={arreter}>Arrêter de recevoir</Bouton>
+    {:else if etat && etat.appareils.length > 0}
+      <Bouton desactive={occupe} onclick={recevoir}>Recevoir</Bouton>
+    {/if}
     {#if portail.invitation}<Bouton desactive={occupe} onclick={copier}>Copier</Bouton>{/if}
     <Bouton genre="principal" desactive={occupe} onclick={inviter}>Créer une invitation</Bouton>
   </div>
