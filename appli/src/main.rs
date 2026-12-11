@@ -7,9 +7,12 @@
 
 mod appairage;
 mod bandeau;
+mod capture;
 mod commandes;
 mod liaison;
 mod portail;
+mod video;
+mod vue;
 
 use aria_coeur::fenetre::icone::EntreeMenu;
 use aria_coeur::fenetre::{self, Appli};
@@ -66,6 +69,8 @@ fn main() {
                 commandes::creer_invitation,
                 commandes::ouvrir_reception,
                 commandes::arreter_reception,
+                commandes::regarder,
+                commandes::image_affichee,
                 commandes::ouvrir_session,
                 commandes::couper_session,
                 commandes::visiteur,

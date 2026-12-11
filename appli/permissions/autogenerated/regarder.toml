@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-regarder"
+description = "Enables the regarder command without any pre-configured scope."
+commands.allow = ["regarder"]
+
+[[permission]]
+identifier = "deny-regarder"
+description = "Denies the regarder command without any pre-configured scope."
+commands.deny = ["regarder"]

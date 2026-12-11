@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-image-affichee"
+description = "Enables the image_affichee command without any pre-configured scope."
+commands.allow = ["image_affichee"]
+
+[[permission]]
+identifier = "deny-image-affichee"
+description = "Denies the image_affichee command without any pre-configured scope."
+commands.deny = ["image_affichee"]

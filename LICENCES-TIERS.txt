@@ -50,7 +50,7 @@ Crates Rust compilées dans l'exe (dont Tauri : tauri, wry, tao…)
                  origine contrôlées par cargo deny (deny.toml) à chaque passage des tests
 
 [généré par tools\licences-rust.ps1 : ne pas modifier à la main]
-Cargo.lock (SHA-256, fins de ligne LF) : e38950c81dcbec96a8dc81b45826acd014aa6ae452c164a18c7c8441d094e293
+Cargo.lock (SHA-256, fins de ligne LF) : e163a715b2b0f2a5b8f99650ef80f0f7771e1d191e0e56396d50d535188f45b8
 
 adler2 2.0.1
   Source  : https://github.com/oyvindln/adler2

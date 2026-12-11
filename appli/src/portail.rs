@@ -14,12 +14,15 @@ use aria_coeur::secrets::{Coffre, Dpapi};
 use iroh::endpoint::Connection;
 use iroh::{Endpoint, EndpointAddr, EndpointId, SecretKey, TransportAddr, Watcher};
 use serde::Serialize;
+use tauri::ipc::{Channel, InvokeResponseBody};
 use tauri::{AppHandle, Emitter};
 use tokio::sync::oneshot;
 
 use crate::appairage::{self, Appareil, Appareils, Guichet, Invitation};
 use crate::bandeau;
 use crate::liaison::{self, Hote, Reponse};
+use crate::video;
+use crate::vue::Vue;
 
 /// Le port d'écoute, annoncé dans la fiche.
 pub const PORT: u16 = 47900;
@@ -73,6 +76,8 @@ struct Coeur {
     numero: AtomicU32,
     session: Mutex<Option<Active>>,
     dernier_inconnu: Mutex<Option<Instant>>,
+    /// L'écran de l'autre PC, quand c'est toi qui regardes.
+    vue: Vue,
 }
 
 /// L'état de l'appli, rangé dans Tauri.
@@ -340,7 +345,11 @@ impl Hote for Reception {
     }
 
     async fn tenir(&self, _cle: EndpointId, connexion: Connection) {
-        self.0.suivre_session(connexion).await;
+        // L'écran ne part qu'ici : après l'accord, et pour cette liaison seulement.
+        tokio::join!(
+            video::emettre(connexion.clone()),
+            self.0.suivre_session(connexion)
+        );
     }
 
     fn inconnu(&self) {
@@ -413,6 +422,7 @@ impl Portail {
             numero: AtomicU32::new(1),
             session: Mutex::default(),
             dernier_inconnu: Mutex::default(),
+            vue: Vue::default(),
         };
         Ok(self.coeur.get_or_init(|| Arc::new(coeur)).clone())
     }
@@ -655,11 +665,32 @@ impl Portail {
         let suivi = coeur.clone();
         // Le point d'accès vit aussi longtemps que la session.
         tauri::async_runtime::spawn(async move {
-            suivi.suivre_session(connexion).await;
+            tokio::join!(
+                suivi.vue.suivre(connexion.clone()),
+                suivi.suivre_session(connexion)
+            );
             point.close().await;
         });
         coeur.signaler();
         Ok(format!("Session ouverte avec {}.", appareil.nom))
+    }
+
+    /// La fenêtre est prête à recevoir l'écran de l'autre PC.
+    pub fn regarder(
+        &self,
+        app: &AppHandle,
+        dossier: &Dossier,
+        canal: Channel<InvokeResponseBody>,
+    ) -> Result<(), String> {
+        self.coeur(app, dossier)?.vue.brancher(canal);
+        Ok(())
+    }
+
+    /// La fenêtre a affiché une image : une autre peut lui être remise.
+    pub fn image_affichee(&self) {
+        if let Some(coeur) = self.coeur.get() {
+            coeur.vue.affichee();
+        }
     }
 
     pub fn couper(&self, app: &AppHandle, dossier: &Dossier) -> Result<(), String> {
