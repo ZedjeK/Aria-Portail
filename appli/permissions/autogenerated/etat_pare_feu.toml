@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-etat-pare-feu"
+description = "Enables the etat_pare_feu command without any pre-configured scope."
+commands.allow = ["etat_pare_feu"]
+
+[[permission]]
+identifier = "deny-etat-pare-feu"
+description = "Denies the etat_pare_feu command without any pre-configured scope."
+commands.deny = ["etat_pare_feu"]
