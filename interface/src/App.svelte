@@ -29,6 +29,11 @@
       detail: portail.etat?.reception ? 'ouverte' : 'fermée',
       ton: portail.etat?.reception ? 'actif' : 'repos',
     },
+    {
+      nom: 'Session',
+      detail: portail.etat?.session?.nom ?? 'aucune',
+      ton: portail.etat?.session ? 'attention' : 'repos',
+    },
   ]);
 </script>
 

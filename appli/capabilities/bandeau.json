@@ -1,0 +1,13 @@
+{
+  "identifier": "bandeau",
+  "description": "Le bandeau d'une session reçue : nommer le PC connecté, couper, et être déplacé.",
+  "windows": ["bandeau"],
+  "permissions": [
+    "allow-visiteur",
+    "allow-couper-session",
+    "allow-bandeau-pret",
+    "core:event:allow-listen",
+    "core:event:allow-unlisten",
+    "core:window:allow-start-dragging"
+  ]
+}

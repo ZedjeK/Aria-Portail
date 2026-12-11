@@ -7,6 +7,7 @@
 use aria_coeur::fenetre::Etat;
 use tauri::{AppHandle, State};
 
+use crate::bandeau::Pret;
 use crate::portail::{EtatVu, InvitationVue, Portail};
 
 #[tauri::command]
@@ -84,4 +85,35 @@ pub async fn oublier_appareil(
     cle: String,
 ) -> Result<(), String> {
     portail.oublier(&app, &etat.dossier, &cle)
+}
+
+#[tauri::command]
+pub async fn ouvrir_session(
+    app: AppHandle,
+    etat: State<'_, Etat>,
+    portail: State<'_, Portail>,
+    cle: String,
+) -> Result<String, String> {
+    portail.ouvrir(&app, &etat.dossier, &cle).await
+}
+
+#[tauri::command]
+pub async fn couper_session(
+    app: AppHandle,
+    etat: State<'_, Etat>,
+    portail: State<'_, Portail>,
+) -> Result<(), String> {
+    portail.couper(&app, &etat.dossier)
+}
+
+/// Pour le bandeau : le nom du PC connecté.
+#[tauri::command]
+pub fn visiteur(portail: State<'_, Portail>) -> Option<String> {
+    portail.visiteur()
+}
+
+/// Le bandeau est affiché : la session peut commencer.
+#[tauri::command]
+pub fn bandeau_pret(pret: State<'_, Pret>) {
+    pret.signaler();
 }

@@ -6,6 +6,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod appairage;
+mod bandeau;
 mod commandes;
 mod liaison;
 mod portail;
@@ -13,6 +14,7 @@ mod portail;
 use aria_coeur::fenetre::icone::EntreeMenu;
 use aria_coeur::fenetre::{self, Appli};
 use aria_coeur::identite::Identite;
+use tauri::{Manager, Window, WindowEvent};
 
 /// La promesse de l'appli, en une phrase.
 // Laissée sur une ligne quelle que soit sa longueur : init.ps1 y écrit une promesse de 200 caractères au plus, et
@@ -38,6 +40,22 @@ const MENU_ICONE: &[EntreeMenu] = &[EntreeMenu::aller_a("accueil", "Accueil")];
 // s'arrête, demande attention), elle appelle `fenetre::icone::changer`. Sans cet appel, l'icône reste délavée sur
 // « Rien d'actif », même quand l'appli travaille.
 
+/// Pas de session sans rien pour la montrer : fermer le bandeau ou la fenêtre de l'appli la coupe, et un bandeau
+/// réduit (« Afficher le Bureau ») revient aussitôt.
+fn surveiller_session(fenetre: &Window, evenement: &WindowEvent) {
+    match (fenetre.label(), evenement) {
+        (bandeau::FENETRE, WindowEvent::CloseRequested { .. }) | ("principale", WindowEvent::Destroyed) => {
+            if let Some(portail) = fenetre.try_state::<portail::Portail>() {
+                portail.couper_si_ouverte();
+            }
+        }
+        (bandeau::FENETRE, WindowEvent::Resized(_)) if fenetre.is_minimized().unwrap_or(false) => {
+            let _ = fenetre.unminimize();
+        }
+        _ => {}
+    }
+}
+
 fn main() {
     fenetre::lancer(
         IDENTITE,
@@ -48,13 +66,22 @@ fn main() {
                 commandes::creer_invitation,
                 commandes::ouvrir_reception,
                 commandes::arreter_reception,
+                commandes::ouvrir_session,
+                commandes::couper_session,
+                commandes::visiteur,
+                commandes::bandeau_pret,
                 commandes::repondre_demande,
                 commandes::rejoindre,
                 commandes::tester_liaison,
                 commandes::oublier_appareil,
             ],
         )
-        .preparer(|constructeur| constructeur.manage(portail::Portail::default()))
+        .preparer(|constructeur| {
+            constructeur
+                .manage(portail::Portail::default())
+                .manage(bandeau::Pret::default())
+                .on_window_event(surveiller_session)
+        })
         .menu_icone(MENU_ICONE),
     );
 }

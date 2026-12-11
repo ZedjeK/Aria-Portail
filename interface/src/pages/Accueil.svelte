@@ -3,7 +3,16 @@
 -->
 <script lang="ts">
   import { ASavoir, Bouton, Dialogue, Panneau, messageErreur, type Identite } from 'aria-interface';
-  import { arreterReception, oublierAppareil, ouvrirReception, rejoindre, testerLiaison, type Appareil } from '../api';
+  import {
+    arreterReception,
+    couperSession,
+    oublierAppareil,
+    ouvrirReception,
+    ouvrirSession,
+    rejoindre,
+    testerLiaison,
+    type Appareil,
+  } from '../api';
   import { portail } from '../portail.svelte';
 
   interface Props {
@@ -76,6 +85,18 @@
 
   const tester = (appareil: Appareil) => faire(() => testerLiaison(appareil.cle));
 
+  async function connecter(appareil: Appareil) {
+    attente = true;
+    await faire(() => ouvrirSession(appareil.cle));
+    attente = false;
+  }
+
+  const couper = () =>
+    faire(async () => {
+      await couperSession();
+      return 'Session coupée.';
+    });
+
   async function oublier(appareil: Appareil) {
     aOublier = null;
     await faire(async () => {
@@ -96,6 +117,18 @@
 </ASavoir>
 
 {#if portail.erreur}<p class="erreur" role="alert">{portail.erreur}</p>{/if}
+
+{#if etat?.session}
+  <Panneau titre="Session en cours">
+    <p role="status">
+      {#if etat.session.recue}<strong>{etat.session.nom}</strong> est connecté à ce PC.
+      {:else}Tu es connecté à <strong>{etat.session.nom}</strong>. Son écran n'est pas encore affiché.{/if}
+    </p>
+    <div class="actions">
+      <Bouton desactive={occupe} onclick={couper}>Couper</Bouton>
+    </div>
+  </Panneau>
+{/if}
 
 <Panneau titre="Recevoir un PC" accentue>
   {#if etat}
@@ -126,13 +159,13 @@
 <Panneau titre="Rejoindre un PC">
   <label for="colle">Colle ici l'invitation reçue</label>
   <textarea id="colle" class="code" rows="4" bind:value={colle}></textarea>
-  {#if attente}<p role="status">En attente de l'accord sur l'autre PC…</p>{/if}
   <div class="actions">
     <Bouton desactive={occupe || colle.trim() === ''} onclick={appairer}>Appairer</Bouton>
   </div>
 </Panneau>
 
 <Panneau titre="PC appairés">
+  {#if attente}<p role="status">En attente de l'accord sur l'autre PC…</p>{/if}
   {#if !etat || etat.appareils.length === 0}
     <p class="discret">Aucun pour l'instant.</p>
   {:else}
@@ -145,7 +178,12 @@
           </span>
           <span class="actions">
             {#if appareil.joignable}
-              <Bouton petit desactive={occupe} onclick={() => void tester(appareil)}>Tester la liaison</Bouton>
+              <Bouton petit desactive={occupe || etat.session !== null} onclick={() => void connecter(appareil)}>
+                Se connecter
+              </Bouton>
+              <Bouton petit genre="discret" desactive={occupe} onclick={() => void tester(appareil)}>
+                Tester la liaison
+              </Bouton>
             {/if}
             <Bouton petit genre="discret" desactive={occupe} onclick={() => (aOublier = appareil)}>Oublier</Bouton>
           </span>
