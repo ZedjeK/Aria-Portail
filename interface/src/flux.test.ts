@@ -13,6 +13,11 @@ describe('lireMessage', () => {
     expect(lireMessage(message(2, 111, 117, 105))).toEqual({ genre: 'erreur', texte: 'oui' });
   });
 
+  it('lit l’avis de fenêtre réservée', () => {
+    expect(lireMessage(message(3, 1))).toEqual({ genre: 'reservee', oui: true });
+    expect(lireMessage(message(3, 0))).toEqual({ genre: 'reservee', oui: false });
+  });
+
   it('ignore un message vide ou d’un genre inconnu', () => {
     expect(lireMessage(message())).toBeNull();
     expect(lireMessage(message(9, 1))).toBeNull();

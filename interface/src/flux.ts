@@ -3,12 +3,15 @@
 
 export type Message =
   | { genre: 'image'; cle: boolean; octets: Uint8Array }
-  | { genre: 'erreur'; texte: string };
+  | { genre: 'erreur'; texte: string }
+  /** La fenêtre active là-bas refuse (vrai) ou accepte de nouveau la souris et le clavier. */
+  | { genre: 'reservee'; oui: boolean };
 
 /** Les valeurs du premier octet, celles de vue.rs. */
 const SUITE = 0;
 const CLE = 1;
 const ERREUR = 2;
+const RESERVEE = 3;
 
 /** Rien si le message est vide ou d'un genre inconnu. */
 export function lireMessage(recu: ArrayBuffer): Message | null {
@@ -16,6 +19,7 @@ export function lireMessage(recu: ArrayBuffer): Message | null {
   const genre = octets[0];
   const contenu = octets.subarray(1);
   if (genre === ERREUR) return { genre: 'erreur', texte: new TextDecoder().decode(contenu) };
+  if (genre === RESERVEE) return { genre: 'reservee', oui: contenu[0] === 1 };
   if (genre === SUITE || genre === CLE) return { genre: 'image', cle: genre === CLE, octets: contenu };
   return null;
 }

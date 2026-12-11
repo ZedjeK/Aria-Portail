@@ -3,6 +3,7 @@
 // appli\capabilities\principale.json.
 import { Channel, invoke } from '@tauri-apps/api/core';
 import { listen, type UnlistenFn } from '@tauri-apps/api/event';
+import type { Entree } from './saisie';
 
 /** Un autre PC attend ta réponse : pour s'appairer, ou pour ouvrir une session. */
 export interface Demande {
@@ -28,6 +29,14 @@ export interface Session {
   nom: string;
   /** Vrai si l'autre PC est venu chez toi. */
   recue: boolean;
+  /** La souris et le clavier sont accordés. */
+  controle: boolean;
+}
+
+/** Le PC connecté à celui-ci, tel que le montre le bandeau. */
+export interface Visiteur {
+  nom: string;
+  controle: boolean;
 }
 
 /** Tout ce que montre la page. */
@@ -52,8 +61,10 @@ export const creerInvitation = (): Promise<Invitation> => invoke<Invitation>('cr
 /** Écoute le réseau local pour les PC déjà appairés, sans invitation. */
 export const ouvrirReception = (): Promise<void> => invoke<void>('ouvrir_reception');
 export const arreterReception = (): Promise<void> => invoke<void>('arreter_reception');
-export const repondreDemande = (numero: number, accepte: boolean): Promise<void> =>
-  invoke<void>('repondre_demande', { numero, accepte });
+export const repondreDemande = (numero: number, accepte: boolean, controle: boolean): Promise<void> =>
+  invoke<void>('repondre_demande', { numero, accepte, controle });
+/** Les gestes de la personne qui contrôle, 64 au plus. Sans effet si l'autre PC n'a accordé que la vue. */
+export const saisir = (entrees: Entree[]): Promise<void> => invoke<void>('saisir', { entrees });
 /** Colle une invitation reçue ; rend le nom du PC appairé, après l'accord donné en face. */
 export const rejoindre = (invitation: string): Promise<string> => invoke<string>('rejoindre', { invitation });
 export const testerLiaison = (cle: string): Promise<string> => invoke<string>('tester_liaison', { cle });
@@ -62,8 +73,8 @@ export const oublierAppareil = (cle: string): Promise<void> => invoke<void>('oub
 /** Ouvre une session sur un PC appairé, après son accord. */
 export const ouvrirSession = (cle: string): Promise<string> => invoke<string>('ouvrir_session', { cle });
 export const couperSession = (): Promise<void> => invoke<void>('couper_session');
-/** Pour le bandeau : le nom du PC connecté à celui-ci. */
-export const visiteur = (): Promise<string | null> => invoke<string | null>('visiteur');
+/** Pour le bandeau : le PC connecté à celui-ci. */
+export const visiteur = (): Promise<Visiteur | null> => invoke<Visiteur | null>('visiteur');
 /** Le bandeau est affiché : la session peut commencer. */
 export const bandeauPret = (): Promise<void> => invoke<void>('bandeau_pret');
 
