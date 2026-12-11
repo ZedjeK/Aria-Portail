@@ -155,6 +155,10 @@ retire tout ce que l'appli a écrit hors de son dossier de données :
 Tes données restent dans `%USERPROFILE%\.Aria-Portail`, et l'appli te dit où
 elles sont : pour tout effacer, supprime ce dossier une fois l'appli fermée.
 
+« Désinstaller » ne retire pas la règle du pare-feu : avant de désinstaller, retire-la avec « Retirer l'autorisation »,
+dans « Mes PC ». Sinon, elle reste dans Windows (Pare-feu Windows Defender, règles de trafic entrant,
+« Aria-Portail : liaison entre PC ») et ne sert plus à rien.
+
 Avec une version qui n'a pas encore ce bouton : décoche d'abord « Démarrer avec
 Windows » dans les paramètres (sinon son entrée reste dans le registre), quitte
 l'appli, puis supprime le raccourci du Bureau s'il existe et le dossier
@@ -179,7 +183,12 @@ de `sauvegardes\versions\<version>\` à la place de ceux de l'appli.
 
 ## Sécurité
 
-- **Droits** : l'appli se lance sans droits administrateur.
+- **Droits** : l'appli se lance sans droits administrateur. Une seule opération les demande, à ton clic : poser ou
+  retirer la règle du pare-feu. Windows te demande alors ton accord dans sa propre fenêtre ; refuser ne casse rien.
+- **Pare-feu** : pour être joint, ce PC a besoin d'une règle de Windows : UDP, port 47900, ce programme seulement,
+  réseaux privés seulement (ni public, ni domaine). L'appli te l'explique avant, puis Windows demande l'accord ;
+  « Retirer l'autorisation », dans « Mes PC », la retire. La règle passe par l'interface du pare-feu de Windows, sans
+  commande, et rien n'est ouvert sur ta box.
 - **Connexions sortantes** : `api.github.com` pour chercher une mise à jour (si
   la case est cochée), puis `github.com` et son serveur de fichiers pour la
   télécharger, sur ton clic ; l'autre PC, sur ton réseau local (port UDP 47900), à ta demande.
@@ -210,6 +219,12 @@ baver (H.264). Rien n'a encore été mesuré entre deux PC.
 Bandeau : il reste au-dessus des fenêtres ordinaires, pas d'une application en plein écran exclusif, ni de l'écran de
 connexion ou d'une demande d'administrateur. Si le réseau tombe, la session ne se ferme qu'après le délai de la
 liaison. Un PC appairé peut redemander une session aussitôt après un refus : oublie-le s'il insiste.
+
+Pare-feu : la règle ne sert que sur un réseau que Windows classe « Privé » ; si le tien est « Public », passe-le en
+« Privé » (Paramètres de Windows, Réseau). Pour poser la règle, une copie de l'exe de ton dossier de profil est lancée
+avec les droits administrateur. Un programme lancé sous ton compte Windows pourrait remplacer cet exe : l'appli
+vérifie son empreinte juste avant, et refuse si un `.dll` est posé à côté, mais l'accord de Windows reste le dernier
+garde-fou.
 
 Appairage : une invitation interceptée avant d'avoir servi permet de demander l'appairage, que tu peux encore refuser.
 Un programme lancé sous ton compte Windows peut modifier la liste des PC appairés. Un autre PC du réseau qui connaît
