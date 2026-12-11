@@ -12,3 +12,4 @@ sont dans `docs/releases/`.
 - Liste des PC appairés : tester la liaison, oublier un PC.
 - Bouton « Recevoir » : être joint par les PC appairés sans créer d'invitation.
 - Session entre PC appairés, acceptée à chaque fois, avec un bandeau au premier plan, « Couper » et le journal.
+- Voir l'écran principal du PC distant pendant la session, ajusté à la fenêtre ou en taille réelle.
