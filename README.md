@@ -38,8 +38,9 @@
 
 ## Ce qu'il fait
 
-**En construction : aucune version n'est publiée.** Le dépôt ne contient pour l'instant que le squelette commun des
-applis Aria ; la prise en main à distance n'est pas écrite. Le plan est dans [docs/CADRAGE.md](docs/CADRAGE.md).
+**En construction : aucune version n'est publiée.** Le code sait appairer deux PC du même réseau local, par une
+invitation à usage unique puis un accord à l'écran. Il ne montre pas encore l'écran distant et ne le contrôle pas.
+Le plan est dans [docs/CADRAGE.md](docs/CADRAGE.md).
 
 Ce qu'il ne fera pas, par choix : ni mobile, ni macOS, ni Linux, ni compte en ligne, ni session invisible pour la
 personne devant le PC.
@@ -101,6 +102,14 @@ elle-même.
 
 Au premier lancement, un assistant présente l'appli et règle l'essentiel ; il se rouvre depuis les Paramètres.
 
+Pour appairer deux PC du même réseau local :
+
+1. sur le PC à joindre, clique sur « Créer une invitation », puis « Copier » ;
+2. sur l'autre PC, colle-la sous « Rejoindre un PC » et clique sur « Appairer » ;
+3. sur le PC à joindre, clique sur « Accepter ».
+
+Windows peut demander d'autoriser Aria Portail sur le réseau : réponds « réseau privé » seulement.
+
 ## Où sont tes données
 
 Tout est dans `%USERPROFILE%\.Aria-Portail` :
@@ -109,9 +118,8 @@ Tout est dans `%USERPROFILE%\.Aria-Portail` :
 - `journal.json` : les 500 dernières opérations ;
 - `sauvegardes\` : une copie datée avant chaque modification, et la version précédente de l'appli ; une copie
   se restaure depuis la page « Journal », après une copie de l'état actuel ;
-- `recents.json` : les derniers fichiers que tu as ouverts (supprime la ligne si l'appli n'en garde pas) ;
-- `secrets\` : ce que l'appli garde de secret, chiffré pour ton compte Windows (supprime la ligne si elle n'en
-  garde pas) ;
+- `appareils.json` : les PC appairés (clé publique, nom, date, adresses sur ton réseau) ;
+- `secrets\` : la clé de ce PC, chiffrée pour ton compte Windows ;
 - `cache\` : données de l'interface et fichiers de travail, recréés au besoin ;
 - `programme\` : l'appli installée.
 
@@ -160,11 +168,14 @@ de `sauvegardes\versions\<version>\` à la place de ceux de l'appli.
 - **Droits** : l'appli se lance sans droits administrateur.
 - **Connexions sortantes** : `api.github.com` pour chercher une mise à jour (si
   la case est cochée), puis `github.com` et son serveur de fichiers pour la
-  télécharger, sur ton clic.
+  télécharger, sur ton clic ; l'autre PC, sur ton réseau local (port UDP 47900), à ta demande.
+- **Écoute** : le port UDP 47900, seulement de « Créer une invitation » à « Arrêter de recevoir » ou à la fermeture.
+  Une connexion venant d'une adresse publique est refusée. La liaison est chiffrée de bout en bout (QUIC, TLS 1.3),
+  sans relais ni annuaire extérieur.
 - **Secrets** : chiffrés avec la protection des données de Windows (DPAPI) pour
   ton compte, un fichier par secret dans `secrets\`. Une autre appli lancée sous
   ton compte Windows peut les déchiffrer : cette protection vise la copie du
-  dossier sur un autre compte ou un autre PC. Cette version ne garde aucun secret.
+  dossier sur un autre compte ou un autre PC. L'appli y garde la clé qui identifie ce PC.
 
 Signature du code (code signing policy) : voir
 [docs/POLITIQUE-SIGNATURE.md](docs/POLITIQUE-SIGNATURE.md).
@@ -175,6 +186,13 @@ Pour signaler une faille : voir [SECURITY.md](SECURITY.md).
 
 La prise en main à distance n'existe pas encore (voir « Ce qu'il fait »).
 
+Appairage : une invitation interceptée avant d'avoir servi permet de demander l'appairage, que tu peux encore refuser.
+Un programme lancé sous ton compte Windows peut modifier la liste des PC appairés. Un autre PC du réseau qui connaît
+la clé publique du tien peut annuler une invitation en cours par des essais faux.
+
+WebView2, le moteur d'affichage de Windows, a ouvert des connexions de lui-même sur un prototype : leur contenu n'est
+pas encore connu ([issue 19](https://github.com/ZedjeK/Aria-Portail/issues/19)).
+
 Mises à jour : l'empreinte SHA-256 vérifie que le téléchargement est intact, pas
 d'où il vient. La provenance repose sur le compte GitHub de l'auteur, sur les
 releases immuables (une version publiée ne change plus) et sur l'attestation de
@@ -183,6 +201,11 @@ les notes de version). Si le compte de l'auteur était compromis, une version
 piégée pourrait quand même être proposée.
 
 Projet personnel, sans audit de sécurité indépendant.
+
+## Provenance des composants
+
+La liaison chiffrée vient d'[iroh](https://github.com/n0-computer/iroh) (MIT ou Apache-2.0). Le détail est dans
+[LICENCES-TIERS.txt](LICENCES-TIERS.txt).
 
 ## Compiler soi-même
 
