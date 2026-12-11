@@ -23,7 +23,7 @@ jour quand l'appli change.
 | Écritures hors du dossier de données | raccourci du Bureau (case décochée d'office) ; à partir de la v0.1, règle de pare-feu pour le port 47900 et inscription aux notifications ; en v0.3, les fichiers reçus, dans le dossier que tu désignes |
 | Données reprises d'une ancienne version | aucune |
 | Connexions sortantes | `api.github.com` et `github.com` (avec son hôte de téléchargement) pour les mises à jour ; l'autre PC appairé, sur le réseau local (port 47900), à ta demande ; serveur de mise en relation à décider avant la v0.2 |
-| Composants tiers embarqués | iroh 1.6.0 (liaison chiffrée) et ses dépendances, en plus de ceux du socle (voir [CHOIX-TECHNIQUES.md](CHOIX-TECHNIQUES.md)) |
+| Composants tiers embarqués | iroh 1.6.0 (liaison chiffrée) et ses dépendances, en plus de ceux du socle ; la capture, l'encodage et le décodage viennent de Windows et de WebView2, rien d'autre n'est embarqué (voir [CHOIX-TECHNIQUES.md](CHOIX-TECHNIQUES.md)) |
 | Réussite de la v0.1 | entre deux PC du réseau local : connexion en moins de 10 s, délai d'affichage sous 150 ms, 15 min sans coupure |
 | Prochaine version : objectif | voir l'écran d'un autre PC du réseau local et le contrôler, avec accord en face (v0.1) |
 | Non-objectifs | mobile ; macOS et Linux ; compte ou nuage d'un tiers ; connexion invisible pour la personne devant le PC ; fonctions d'entreprise (tickets, intégrations, parc) |

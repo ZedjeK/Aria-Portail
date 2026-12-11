@@ -7,6 +7,8 @@
     "allow-creer-invitation",
     "allow-ouvrir-reception",
     "allow-arreter-reception",
+    "allow-regarder",
+    "allow-image-affichee",
     "allow-ouvrir-session",
     "allow-couper-session",
     "allow-repondre-demande",

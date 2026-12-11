@@ -5,6 +5,7 @@
 //! arguments viennent de l'interface : [`Portail`] les vérifie avant tout usage.
 
 use aria_coeur::fenetre::Etat;
+use tauri::ipc::{Channel, InvokeResponseBody};
 use tauri::{AppHandle, State};
 
 use crate::bandeau::Pret;
@@ -116,4 +117,20 @@ pub fn visiteur(portail: State<'_, Portail>) -> Option<String> {
 #[tauri::command]
 pub fn bandeau_pret(pret: State<'_, Pret>) {
     pret.signaler();
+}
+
+/// La page d'écran est prête : les images de la session passent par ce canal.
+#[tauri::command]
+pub fn regarder(
+    app: AppHandle,
+    etat: State<'_, Etat>,
+    portail: State<'_, Portail>,
+    canal: Channel<InvokeResponseBody>,
+) -> Result<(), String> {
+    portail.regarder(&app, &etat.dossier, canal)
+}
+
+#[tauri::command]
+pub fn image_affichee(portail: State<'_, Portail>) {
+    portail.image_affichee();
 }
