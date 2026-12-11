@@ -11,12 +11,14 @@ use aria_coeur::Dossier;
 use aria_coeur::fenetre;
 use aria_coeur::journal;
 use aria_coeur::secrets::{Coffre, Dpapi};
+use iroh::endpoint::Connection;
 use iroh::{Endpoint, EndpointAddr, EndpointId, SecretKey, TransportAddr, Watcher};
 use serde::Serialize;
 use tauri::{AppHandle, Emitter};
 use tokio::sync::oneshot;
 
 use crate::appairage::{self, Appareil, Appareils, Guichet, Invitation};
+use crate::bandeau;
 use crate::liaison::{self, Hote, Reponse};
 
 /// Le port d'écoute, annoncé dans la fiche.
@@ -29,8 +31,31 @@ const JOURNAL: &str = "appairage";
 /// Le temps laissé à Windows pour donner les adresses du PC.
 const DELAI_ADRESSES: Duration = Duration::from_secs(3);
 
+/// Deux inconnus renvoyés à moins d'une minute d'écart ne font qu'une ligne : le journal ne se remplit pas à leur
+/// demande.
+const RYTHME_INCONNUS: Duration = Duration::from_secs(60);
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Genre {
+    Appairage,
+    Session,
+}
+
+/// La session en cours : une seule à la fois sur ce PC.
+struct Active {
+    /// La clé du PC en face : oublier ce PC coupe la session.
+    cle: String,
+    nom: String,
+    /// Vrai si l'autre PC est venu chez toi.
+    recue: bool,
+    /// Absente le temps que la réponse parte.
+    connexion: Option<Connection>,
+}
+
 /// Une demande en attente de ta réponse.
 struct EnCours {
+    genre: Genre,
     numero: u32,
     nom: String,
     empreinte: String,
@@ -46,6 +71,8 @@ struct Coeur {
     appareils: Mutex<Appareils>,
     demande: Mutex<Option<EnCours>>,
     numero: AtomicU32,
+    session: Mutex<Option<Active>>,
+    dernier_inconnu: Mutex<Option<Instant>>,
 }
 
 /// L'état de l'appli, rangé dans Tauri.
@@ -57,9 +84,16 @@ pub struct Portail {
 
 #[derive(Serialize)]
 pub struct DemandeVue {
+    genre: Genre,
     numero: u32,
     nom: String,
     empreinte: String,
+}
+
+#[derive(Serialize)]
+pub struct SessionVue {
+    nom: String,
+    recue: bool,
 }
 
 #[derive(Serialize)]
@@ -82,6 +116,7 @@ pub struct EtatVu {
     /// Secondes restantes de l'invitation en cours.
     invitation: Option<u64>,
     demande: Option<DemandeVue>,
+    session: Option<SessionVue>,
     appareils: Vec<AppareilVu>,
 }
 
@@ -150,6 +185,81 @@ impl Coeur {
     }
 }
 
+impl Coeur {
+    /// Pose la question à l'écran ; faux sans réponse, ou si une autre question attend déjà.
+    async fn questionner(&self, genre: Genre, cle: EndpointId, nom: &str) -> bool {
+        let numero = self.numero.fetch_add(1, Ordering::Relaxed);
+        let (envoi, reponse) = oneshot::channel();
+        {
+            let mut demande = verrou(&self.demande);
+            if demande.is_some() {
+                return false;
+            }
+            *demande = Some(EnCours {
+                genre,
+                numero,
+                nom: nom.to_owned(),
+                empreinte: appairage::empreinte(&cle.to_string()),
+                reponse: Some(envoi),
+            });
+        }
+        let _retrait = Retrait(self, numero);
+        self.signaler();
+        fenetre::ramener(&self.app);
+        reponse.await.unwrap_or(false)
+    }
+
+    /// Attend la fin de la session, puis retire tout ce qui l'annonçait.
+    async fn suivre_session(&self, connexion: Connection) {
+        let deja_coupee = {
+            let mut session = verrou(&self.session);
+            match session.as_mut() {
+                Some(active) => {
+                    active.connexion = Some(connexion.clone());
+                    false
+                }
+                // Coupée pendant que la réponse partait.
+                None => true,
+            }
+        };
+        if deja_coupee {
+            connexion.close(0u32.into(), b"");
+        }
+        self.signaler();
+        connexion.closed().await;
+        let finie = verrou(&self.session).take();
+        if let Some(active) = finie {
+            self.noter(&format!("session terminée : {}", active.nom));
+            if active.recue {
+                bandeau::retirer(&self.app);
+            }
+        }
+        self.signaler();
+    }
+
+    /// Coupe la session en cours, s'il y en a une.
+    fn couper(&self) {
+        let active = {
+            let mut session = verrou(&self.session);
+            match session.as_ref() {
+                // `suivre_session` fait le ménage quand la liaison se ferme.
+                Some(active) if active.connexion.is_some() => {
+                    if let Some(connexion) = active.connexion.as_ref() {
+                        connexion.close(0u32.into(), b"");
+                    }
+                    None
+                }
+                _ => session.take(),
+            }
+        };
+        if let Some(active) = active {
+            self.noter(&format!("session terminée : {}", active.nom));
+            bandeau::retirer(&self.app);
+            self.signaler();
+        }
+    }
+}
+
 /// La réception côté appli : les décisions passent par ici.
 struct Reception(Arc<Coeur>);
 
@@ -183,29 +293,63 @@ impl Hote for Reception {
     }
 
     async fn demander(&self, cle: EndpointId, nom: &str) -> bool {
-        let coeur = &*self.0;
-        let numero = coeur.numero.fetch_add(1, Ordering::Relaxed);
-        let (envoi, reponse) = oneshot::channel();
-        {
-            let mut demande = verrou(&coeur.demande);
-            if demande.is_some() {
-                return false;
-            }
-            *demande = Some(EnCours {
-                numero,
-                nom: appairage::nettoyer_nom(nom),
-                empreinte: appairage::empreinte(&cle.to_string()),
-                reponse: Some(envoi),
-            });
-        }
-        let _retrait = Retrait(coeur, numero);
-        coeur.signaler();
-        fenetre::ramener(&coeur.app);
-        let accord = reponse.await.unwrap_or(false);
+        let nom = appairage::nettoyer_nom(nom);
+        let accord = self.0.questionner(Genre::Appairage, cle, &nom).await;
         if !accord {
-            coeur.noter(&format!("demande refusée : {}", appairage::nettoyer_nom(nom)));
+            self.0.noter(&format!("appairage refusé : {nom}"));
         }
         accord
+    }
+
+    async fn demander_session(&self, cle: EndpointId) -> bool {
+        let coeur = &*self.0;
+        // Le nom retenu à l'appairage, pas celui que l'autre annonce aujourd'hui.
+        let Some(nom) = verrou(&coeur.appareils)
+            .trouver(&cle.to_string())
+            .map(|a| a.nom.clone())
+        else {
+            return false;
+        };
+        coeur.noter(&format!("session demandée par {nom}"));
+        if verrou(&coeur.session).is_some() || !coeur.questionner(Genre::Session, cle, &nom).await {
+            coeur.noter(&format!("session refusée : {nom}"));
+            return false;
+        }
+        // Inscrite avant le bandeau, qui y lit le nom à afficher.
+        {
+            let mut session = verrou(&coeur.session);
+            if session.is_some() {
+                return false;
+            }
+            *session = Some(Active {
+                cle: cle.to_string(),
+                nom: nom.clone(),
+                recue: true,
+                connexion: None,
+            });
+        }
+        if !bandeau::montrer(&coeur.app).await {
+            *verrou(&coeur.session) = None;
+            coeur.noter(&format!("session refusée : le bandeau ne s'affiche pas ({nom})"));
+            coeur.signaler();
+            return false;
+        }
+        coeur.noter(&format!("session acceptée : {nom}"));
+        coeur.signaler();
+        true
+    }
+
+    async fn tenir(&self, _cle: EndpointId, connexion: Connection) {
+        self.0.suivre_session(connexion).await;
+    }
+
+    fn inconnu(&self) {
+        let mut dernier = verrou(&self.0.dernier_inconnu);
+        if dernier.is_none_or(|d| d.elapsed() >= RYTHME_INCONNUS) {
+            *dernier = Some(Instant::now());
+            drop(dernier);
+            self.0.noter("connexion refusée : PC inconnu");
+        }
     }
 
     fn adopter(&self, cle: EndpointId, nom: &str) -> bool {
@@ -267,6 +411,8 @@ impl Portail {
             appareils: Mutex::new(appareils),
             demande: Mutex::default(),
             numero: AtomicU32::new(1),
+            session: Mutex::default(),
+            dernier_inconnu: Mutex::default(),
         };
         Ok(self.coeur.get_or_init(|| Arc::new(coeur)).clone())
     }
@@ -275,7 +421,12 @@ impl Portail {
         let coeur = self.coeur(app, dossier)?;
         let reception = self.reception.lock().await.is_some();
         let invitation = verrou(&coeur.guichet).reste(Instant::now()).map(|d| d.as_secs());
+        let session = verrou(&coeur.session).as_ref().map(|s| SessionVue {
+            nom: s.nom.clone(),
+            recue: s.recue,
+        });
         let demande = verrou(&coeur.demande).as_ref().map(|d| DemandeVue {
+            genre: d.genre,
             numero: d.numero,
             nom: d.nom.clone(),
             empreinte: d.empreinte.clone(),
@@ -297,6 +448,7 @@ impl Portail {
             reception,
             invitation,
             demande,
+            session,
             appareils,
         })
     }
@@ -354,6 +506,10 @@ impl Portail {
         verrou(&coeur.guichet).fermer();
         // Abandonner la demande en cours répond « non ».
         *verrou(&coeur.demande) = None;
+        // Ne plus recevoir coupe aussi la session reçue.
+        if verrou(&coeur.session).as_ref().is_some_and(|s| s.recue) {
+            coeur.couper();
+        }
         if let Some(point) = point {
             point.close().await;
             coeur.noter("réception fermée");
@@ -444,6 +600,87 @@ impl Portail {
         reponse.map_err(|e| e.to_string())
     }
 
+    /// Ouvre une session sur un PC appairé, après son accord.
+    pub async fn ouvrir(&self, app: &AppHandle, dossier: &Dossier, cle: &str) -> Result<String, String> {
+        let coeur = self.coeur(app, dossier)?;
+        let appareil = verrou(&coeur.appareils)
+            .trouver(cle)
+            .cloned()
+            .ok_or("cet appareil n'est plus dans la liste")?;
+        let identite: EndpointId = appareil
+            .cle
+            .parse()
+            .map_err(|_| "la clé de cet appareil est abîmée")?;
+        if verrou(&coeur.session).is_some() {
+            return Err("une session est déjà en cours : coupe-la d'abord".to_owned());
+        }
+        let local = SocketAddr::from((Ipv4Addr::UNSPECIFIED, 0));
+        let point = liaison::point_d_acces(coeur.cle.clone(), local)
+            .await
+            .map_err(|e| e.to_string())?;
+        let cible =
+            EndpointAddr::from_parts(identite, appareil.adresses.iter().copied().map(TransportAddr::Ip));
+        let reponse = liaison::ouvrir_session(&point, cible, &nom_du_pc()).await;
+        let connexion = match reponse {
+            Ok(Some(connexion)) => connexion,
+            Ok(None) => {
+                point.close().await;
+                return Err(format!("{} a refusé, ou n'a pas répondu", appareil.nom));
+            }
+            Err(e) => {
+                point.close().await;
+                return Err(e.to_string());
+            }
+        };
+        let occupe = {
+            let mut session = verrou(&coeur.session);
+            if session.is_some() {
+                true
+            } else {
+                *session = Some(Active {
+                    cle: appareil.cle.clone(),
+                    nom: appareil.nom.clone(),
+                    recue: false,
+                    connexion: None,
+                });
+                false
+            }
+        };
+        if occupe {
+            connexion.close(0u32.into(), b"");
+            point.close().await;
+            return Err("une session est déjà en cours : coupe-la d'abord".to_owned());
+        }
+        coeur.noter(&format!("session ouverte avec {}", appareil.nom));
+        let suivi = coeur.clone();
+        // Le point d'accès vit aussi longtemps que la session.
+        tauri::async_runtime::spawn(async move {
+            suivi.suivre_session(connexion).await;
+            point.close().await;
+        });
+        coeur.signaler();
+        Ok(format!("Session ouverte avec {}.", appareil.nom))
+    }
+
+    pub fn couper(&self, app: &AppHandle, dossier: &Dossier) -> Result<(), String> {
+        self.coeur(app, dossier)?.couper();
+        Ok(())
+    }
+
+    /// Coupe sans rien lire : à la fermeture d'une fenêtre.
+    pub fn couper_si_ouverte(&self) {
+        if let Some(coeur) = self.coeur.get() {
+            coeur.couper();
+        }
+    }
+
+    /// Le nom du PC connecté à celui-ci, pour le bandeau.
+    pub fn visiteur(&self) -> Option<String> {
+        let coeur = self.coeur.get()?;
+        let session = verrou(&coeur.session);
+        session.as_ref().filter(|s| s.recue).map(|s| s.nom.clone())
+    }
+
     pub fn oublier(&self, app: &AppHandle, dossier: &Dossier, cle: &str) -> Result<(), String> {
         let coeur = self.coeur(app, dossier)?;
         let nom = {
@@ -456,6 +693,10 @@ impl Portail {
             nom
         };
         coeur.noter(&format!("PC oublié : {nom}"));
+        // Un PC oublié ne reste pas connecté.
+        if verrou(&coeur.session).as_ref().is_some_and(|s| s.cle == cle) {
+            coeur.couper();
+        }
         coeur.signaler();
         Ok(())
     }

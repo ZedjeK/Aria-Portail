@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-visiteur"
+description = "Enables the visiteur command without any pre-configured scope."
+commands.allow = ["visiteur"]
+
+[[permission]]
+identifier = "deny-visiteur"
+description = "Denies the visiteur command without any pre-configured scope."
+commands.deny = ["visiteur"]

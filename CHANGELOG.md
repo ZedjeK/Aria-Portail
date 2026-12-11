@@ -11,3 +11,4 @@ sont dans `docs/releases/`.
 - Appairage de deux PC du réseau local par une invitation à usage unique, avec accord à l'écran.
 - Liste des PC appairés : tester la liaison, oublier un PC.
 - Bouton « Recevoir » : être joint par les PC appairés sans créer d'invitation.
+- Session entre PC appairés, acceptée à chaque fois, avec un bandeau au premier plan, « Couper » et le journal.

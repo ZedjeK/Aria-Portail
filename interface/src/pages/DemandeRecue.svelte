@@ -14,7 +14,7 @@
   async function repondre(numero: number, accepte: boolean) {
     try {
       await repondreDemande(numero, accepte);
-      signaler(accepte ? 'PC accepté.' : 'Demande refusée.');
+      signaler(accepte ? 'Demande acceptée.' : 'Demande refusée.');
     } catch (e: unknown) {
       signaler(messageErreur(e), true);
     }
@@ -23,11 +23,21 @@
 </script>
 
 {#if demande}
-  <Dialogue titre="Un PC demande à s'appairer" fermer={() => void repondre(demande.numero, false)}>
-    <p>
-      <strong>{demande.nom}</strong> a présenté ton invitation. Accepte seulement si tu l'attends : une fois appairé, ce
-      PC sera reconnu sans nouvelle invitation.
-    </p>
+  <Dialogue
+    titre={demande.genre === 'session' ? 'Ouvrir une session ?' : "Un PC demande à s'appairer"}
+    fermer={() => void repondre(demande.numero, false)}
+  >
+    {#if demande.genre === 'session'}
+      <p>
+        <strong>{demande.nom}</strong> veut ouvrir une session sur ce PC. Un bandeau restera affiché tant qu'elle dure,
+        avec un bouton pour couper.
+      </p>
+    {:else}
+      <p>
+        <strong>{demande.nom}</strong> a présenté ton invitation. Accepte seulement si tu l'attends : une fois appairé,
+        ce PC sera reconnu sans nouvelle invitation.
+      </p>
+    {/if}
     <p class="discret">Empreinte de sa clé : <span class="code">{demande.empreinte}</span></p>
     {#snippet pied()}
       <Bouton genre="discret" onclick={() => void repondre(demande.numero, false)}>Refuser</Bouton>

@@ -6,7 +6,7 @@ use std::net::SocketAddr;
 use std::sync::Arc;
 use std::time::Duration;
 
-use iroh::endpoint::{Connection, IncomingAddr, RelayMode, presets};
+use iroh::endpoint::{Connection, IncomingAddr, RelayMode, SendStream, presets};
 use iroh::{Endpoint, EndpointAddr, EndpointId, SecretKey};
 use serde::{Deserialize, Serialize};
 use tokio::sync::Semaphore;
@@ -39,6 +39,9 @@ struct Demande {
     /// Absent pour un PC déjà appairé.
     secret: Option<[u8; 32]>,
     nom: String,
+    /// Vrai pour ouvrir une session : réservé aux PC appairés, avec un accord à chaque fois.
+    #[serde(default)]
+    session: bool,
 }
 
 /// La réponse de l'autre PC à un appareil qu'il a bien voulu écouter.
@@ -60,6 +63,13 @@ pub trait Hote: Send + Sync + 'static {
     fn adopter(&self, cle: EndpointId, nom: &str) -> bool;
     /// Le nom de ce PC.
     fn nom(&self) -> String;
+    /// Demande l'accord pour une session avec un PC appairé et montre qu'elle est en cours ; faux si la personne
+    /// refuse, ne répond pas, ou si rien ne peut le lui montrer.
+    fn demander_session(&self, cle: EndpointId) -> impl Future<Output = bool> + Send;
+    /// Tient la session acceptée jusqu'à la coupure, d'un côté ou de l'autre.
+    fn tenir(&self, cle: EndpointId, connexion: Connection) -> impl Future<Output = ()> + Send;
+    /// Un PC inconnu a été renvoyé sans réponse.
+    fn inconnu(&self);
 }
 
 /// Ouvre un point d'accès sur cette adresse, avec la clé de ce PC et sans aucun service extérieur.
@@ -115,6 +125,11 @@ async fn traiter<H: Hote>(connexion: Connection, hote: &H) {
         return;
     };
 
+    if demande.session {
+        traiter_session(connexion, envoi, cle, hote).await;
+        return;
+    }
+
     let reponse = if hote.connu(&cle) {
         Reponse::Accepte { nom: hote.nom() }
     } else if demande.secret.is_some_and(|s| hote.presenter(&s)) {
@@ -125,15 +140,51 @@ async fn traiter<H: Hote>(connexion: Connection, hote: &H) {
             Reponse::Refuse
         }
     } else {
+        if demande.secret.is_none() {
+            hote.inconnu();
+        }
         connexion.close(0u32.into(), b"");
         return;
     };
 
-    if let Ok(octets) = serde_json::to_vec(&reponse)
-        && envoi.write_all(&octets).await.is_ok()
-        && envoi.finish().is_ok()
-    {
+    if repondre(&mut envoi, &reponse).await {
         // L'autre ferme quand il a lu : fermer ici pourrait perdre la réponse.
+        let _ = tokio::time::timeout(DELAI_LIAISON, connexion.closed()).await;
+    }
+}
+/// Envoie la réponse et ferme ce sens de la liaison ; faux si elle ne part pas.
+async fn repondre(envoi: &mut SendStream, reponse: &Reponse) -> bool {
+    let Ok(octets) = serde_json::to_vec(reponse) else {
+        return false;
+    };
+    envoi.write_all(&octets).await.is_ok() && envoi.finish().is_ok()
+}
+
+/// Une demande de session. Un PC qui n'est pas appairé n'obtient rien.
+async fn traiter_session<H: Hote>(connexion: Connection, mut envoi: SendStream, cle: EndpointId, hote: &H) {
+    if !hote.connu(&cle) {
+        hote.inconnu();
+        connexion.close(0u32.into(), b"");
+        return;
+    }
+    // Si l'autre abandonne pendant que la question est à l'écran, elle est retirée.
+    let accord = tokio::select! {
+        accord = tokio::time::timeout(DELAI_ACCORD, hote.demander_session(cle)) => accord == Ok(true),
+        _ = connexion.closed() => false,
+    };
+    let reponse = if accord {
+        Reponse::Accepte { nom: hote.nom() }
+    } else {
+        Reponse::Refuse
+    };
+    let partie = repondre(&mut envoi, &reponse).await;
+    if accord {
+        // Même si la réponse n'est pas partie : `tenir` retire alors ce qui annonçait la session.
+        if !partie {
+            connexion.close(0u32.into(), b"");
+        }
+        hote.tenir(cle, connexion).await;
+    } else if partie {
         let _ = tokio::time::timeout(DELAI_LIAISON, connexion.closed()).await;
     }
 }
@@ -157,6 +208,7 @@ pub async fn se_presenter(
         let demande = Demande {
             secret,
             nom: nom.to_owned(),
+            session: false,
         };
         envoi.write_all(&serde_json::to_vec(&demande).ok()?).await.ok()?;
         envoi.finish().ok()?;
@@ -167,6 +219,49 @@ pub async fn se_presenter(
     let reponse = tokio::time::timeout(DELAI_ACCORD + DELAI_LIAISON, echange).await;
     connexion.close(0u32.into(), b"");
     reponse.ok().flatten().ok_or(Erreur::SansReponse)
+}
+
+/// Demande une session à un PC appairé. Rend la liaison, à garder ouverte tant que dure la session, ou rien s'il
+/// refuse.
+///
+/// # Errors
+/// L'autre PC ne répond pas, ou coupe sans répondre.
+pub async fn ouvrir_session(
+    point: &Endpoint,
+    cible: EndpointAddr,
+    nom: &str,
+) -> Result<Option<Connection>, Erreur> {
+    let connexion = tokio::time::timeout(DELAI_LIAISON, point.connect(cible, ALPN))
+        .await
+        .map_err(|_| Erreur::Injoignable)?
+        .map_err(|_| Erreur::Injoignable)?;
+    let echange = async {
+        let (mut envoi, mut reception) = connexion.open_bi().await.ok()?;
+        let demande = Demande {
+            secret: None,
+            nom: nom.to_owned(),
+            session: true,
+        };
+        envoi.write_all(&serde_json::to_vec(&demande).ok()?).await.ok()?;
+        envoi.finish().ok()?;
+        let octets = reception.read_to_end(MESSAGE_MAX).await.ok()?;
+        serde_json::from_slice::<Reponse>(&octets).ok()
+    };
+    match tokio::time::timeout(DELAI_ACCORD + DELAI_LIAISON, echange)
+        .await
+        .ok()
+        .flatten()
+    {
+        Some(Reponse::Accepte { .. }) => Ok(Some(connexion)),
+        Some(Reponse::Refuse) => {
+            connexion.close(0u32.into(), b"");
+            Ok(None)
+        }
+        None => {
+            connexion.close(0u32.into(), b"");
+            Err(Erreur::SansReponse)
+        }
+    }
 }
 
 #[cfg(test)]
@@ -184,6 +279,10 @@ mod tests {
         connus: Mutex<Vec<EndpointId>>,
         accorde: bool,
         demandes: Mutex<Vec<String>>,
+        inconnus: Mutex<u32>,
+        /// La session tenue côté hôte, et le nombre de sessions terminées.
+        tenue: Mutex<Option<Connection>>,
+        finies: Mutex<u32>,
     }
 
     impl Faux {
@@ -195,6 +294,9 @@ mod tests {
                 connus: Mutex::new(Vec::new()),
                 accorde,
                 demandes: Mutex::new(Vec::new()),
+                inconnus: Mutex::new(0),
+                tenue: Mutex::new(None),
+                finies: Mutex::new(0),
             })
         }
     }
@@ -217,6 +319,99 @@ mod tests {
         fn nom(&self) -> String {
             "Salon".to_owned()
         }
+        async fn demander_session(&self, _cle: EndpointId) -> bool {
+            self.demandes.lock().unwrap().push("session".to_owned());
+            self.accorde
+        }
+        async fn tenir(&self, _cle: EndpointId, connexion: Connection) {
+            *self.tenue.lock().unwrap() = Some(connexion.clone());
+            connexion.closed().await;
+            *self.finies.lock().unwrap() += 1;
+        }
+        fn inconnu(&self) {
+            *self.inconnus.lock().unwrap() += 1;
+        }
+    }
+
+    /// Attend au plus une seconde qu'une condition devienne vraie.
+    async fn en_moins_d_une_seconde(condition: impl Fn() -> bool) -> bool {
+        let debut = Instant::now();
+        while !condition() {
+            if debut.elapsed() > Duration::from_secs(1) {
+                return false;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        true
+    }
+
+    /// Un hôte qui connaît déjà le visiteur.
+    async fn avec_visiteur_connu(accorde: bool) -> (Arc<Faux>, EndpointAddr, Endpoint) {
+        let hote = Faux::nouveau(accorde);
+        let adresse = recevoir(hote.clone()).await;
+        let visiteur = local().await;
+        hote.connus.lock().unwrap().push(visiteur.id());
+        (hote, adresse, visiteur)
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn le_visiteur_coupe_et_l_hote_le_voit_aussitot() {
+        let (hote, adresse, visiteur) = avec_visiteur_connu(true).await;
+        let session = ouvrir_session(&visiteur, adresse, "Bureau")
+            .await
+            .unwrap()
+            .unwrap();
+        assert!(en_moins_d_une_seconde(|| hote.tenue.lock().unwrap().is_some()).await);
+        assert_eq!(*hote.finies.lock().unwrap(), 0);
+
+        session.close(0u32.into(), b"");
+        assert!(en_moins_d_une_seconde(|| *hote.finies.lock().unwrap() == 1).await);
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn l_hote_coupe_et_le_visiteur_le_voit_aussitot() {
+        let (hote, adresse, visiteur) = avec_visiteur_connu(true).await;
+        let session = ouvrir_session(&visiteur, adresse, "Bureau")
+            .await
+            .unwrap()
+            .unwrap();
+        assert!(en_moins_d_une_seconde(|| hote.tenue.lock().unwrap().is_some()).await);
+
+        hote.tenue
+            .lock()
+            .unwrap()
+            .as_ref()
+            .unwrap()
+            .close(0u32.into(), b"");
+        assert!(
+            tokio::time::timeout(Duration::from_secs(1), session.closed())
+                .await
+                .is_ok()
+        );
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn une_session_refusee_ne_s_ouvre_pas() {
+        let (hote, adresse, visiteur) = avec_visiteur_connu(false).await;
+        assert!(
+            ouvrir_session(&visiteur, adresse, "Bureau")
+                .await
+                .unwrap()
+                .is_none()
+        );
+        assert!(hote.tenue.lock().unwrap().is_none());
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn un_inconnu_n_obtient_ni_session_ni_question() {
+        let hote = Faux::nouveau(true);
+        let adresse = recevoir(hote.clone()).await;
+        let intrus = local().await;
+
+        let refus = ouvrir_session(&intrus, adresse, "Intrus").await;
+        assert!(matches!(refus, Err(Erreur::SansReponse)), "{refus:?}");
+        assert!(hote.demandes.lock().unwrap().is_empty());
+        assert!(en_moins_d_une_seconde(|| *hote.inconnus.lock().unwrap() == 1).await);
     }
 
     async fn local() -> Endpoint {

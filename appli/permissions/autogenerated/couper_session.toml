@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-couper-session"
+description = "Enables the couper_session command without any pre-configured scope."
+commands.allow = ["couper_session"]
+
+[[permission]]
+identifier = "deny-couper-session"
+description = "Denies the couper_session command without any pre-configured scope."
+commands.deny = ["couper_session"]

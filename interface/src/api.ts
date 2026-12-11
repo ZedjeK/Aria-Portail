@@ -4,8 +4,9 @@
 import { invoke } from '@tauri-apps/api/core';
 import { listen, type UnlistenFn } from '@tauri-apps/api/event';
 
-/** Un autre PC demande à s'appairer : il attend ta réponse. */
-export interface DemandeAppairage {
+/** Un autre PC attend ta réponse : pour s'appairer, ou pour ouvrir une session. */
+export interface Demande {
+  genre: 'appairage' | 'session';
   numero: number;
   nom: string;
   empreinte: string;
@@ -22,6 +23,13 @@ export interface Appareil {
   joignable: boolean;
 }
 
+/** La session en cours. */
+export interface Session {
+  nom: string;
+  /** Vrai si l'autre PC est venu chez toi. */
+  recue: boolean;
+}
+
 /** Tout ce que montre la page. */
 export interface EtatAppairage {
   nom: string;
@@ -29,7 +37,8 @@ export interface EtatAppairage {
   reception: boolean;
   /** Secondes restantes de l'invitation en cours. */
   invitation: number | null;
-  demande: DemandeAppairage | null;
+  demande: Demande | null;
+  session: Session | null;
   appareils: Appareil[];
 }
 
@@ -49,6 +58,14 @@ export const repondreDemande = (numero: number, accepte: boolean): Promise<void>
 export const rejoindre = (invitation: string): Promise<string> => invoke<string>('rejoindre', { invitation });
 export const testerLiaison = (cle: string): Promise<string> => invoke<string>('tester_liaison', { cle });
 export const oublierAppareil = (cle: string): Promise<void> => invoke<void>('oublier_appareil', { cle });
+
+/** Ouvre une session sur un PC appairé, après son accord. */
+export const ouvrirSession = (cle: string): Promise<string> => invoke<string>('ouvrir_session', { cle });
+export const couperSession = (): Promise<void> => invoke<void>('couper_session');
+/** Pour le bandeau : le nom du PC connecté à celui-ci. */
+export const visiteur = (): Promise<string | null> => invoke<string | null>('visiteur');
+/** Le bandeau est affiché : la session peut commencer. */
+export const bandeauPret = (): Promise<void> => invoke<void>('bandeau_pret');
 
 /** Prévient quand l'état a changé ; rend la fonction qui arrête d'écouter. */
 export const ecouterPortail = (rappel: () => void): Promise<UnlistenFn> => listen('portail-change', () => rappel());
