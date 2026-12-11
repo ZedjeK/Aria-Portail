@@ -301,25 +301,34 @@ impl Portail {
         })
     }
 
+    /// Écoute le réseau local, si ce n'est pas déjà fait. Sans invitation, seuls les PC appairés obtiennent une
+    /// réponse.
+    async fn ecouter(&self, coeur: &Arc<Coeur>) -> Result<Endpoint, String> {
+        let mut reception = self.reception.lock().await;
+        if let Some(point) = reception.as_ref() {
+            return Ok(point.clone());
+        }
+        let adresse = SocketAddr::from((Ipv4Addr::UNSPECIFIED, PORT));
+        let point = liaison::point_d_acces(coeur.cle.clone(), adresse)
+            .await
+            .map_err(|e| e.to_string())?;
+        tauri::async_runtime::spawn(liaison::servir(point.clone(), Arc::new(Reception(coeur.clone()))));
+        coeur.noter("réception ouverte");
+        Ok(reception.insert(point).clone())
+    }
+
+    /// Ouvre la réception pour les PC déjà appairés, sans invitation.
+    pub async fn recevoir(&self, app: &AppHandle, dossier: &Dossier) -> Result<(), String> {
+        let coeur = self.coeur(app, dossier)?;
+        self.ecouter(&coeur).await?;
+        coeur.signaler();
+        Ok(())
+    }
+
     /// Ouvre la réception si elle ne l'est pas, puis une invitation neuve.
     pub async fn inviter(&self, app: &AppHandle, dossier: &Dossier) -> Result<InvitationVue, String> {
         let coeur = self.coeur(app, dossier)?;
-        let mut reception = self.reception.lock().await;
-        let point = match reception.as_ref() {
-            Some(point) => point.clone(),
-            None => {
-                let adresse = SocketAddr::from((Ipv4Addr::UNSPECIFIED, PORT));
-                let point = liaison::point_d_acces(coeur.cle.clone(), adresse)
-                    .await
-                    .map_err(|e| e.to_string())?;
-                tauri::async_runtime::spawn(liaison::servir(
-                    point.clone(),
-                    Arc::new(Reception(coeur.clone())),
-                ));
-                coeur.noter("réception ouverte");
-                reception.insert(point).clone()
-            }
-        };
+        let point = self.ecouter(&coeur).await?;
         let adresses = adresses_locales(&point).await;
         if adresses.is_empty() {
             return Err("ce PC n'a aucune adresse de réseau local : vérifie qu'il est connecté".to_owned());

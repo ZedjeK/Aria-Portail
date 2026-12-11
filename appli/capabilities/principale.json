@@ -5,6 +5,7 @@
   "permissions": [
     "allow-etat-appairage",
     "allow-creer-invitation",
+    "allow-ouvrir-reception",
     "allow-arreter-reception",
     "allow-repondre-demande",
     "allow-rejoindre",

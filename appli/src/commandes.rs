@@ -28,6 +28,15 @@ pub async fn creer_invitation(
 }
 
 #[tauri::command]
+pub async fn ouvrir_reception(
+    app: AppHandle,
+    etat: State<'_, Etat>,
+    portail: State<'_, Portail>,
+) -> Result<(), String> {
+    portail.recevoir(&app, &etat.dossier).await
+}
+
+#[tauri::command]
 pub async fn arreter_reception(
     app: AppHandle,
     etat: State<'_, Etat>,
