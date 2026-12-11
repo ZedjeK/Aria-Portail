@@ -47,7 +47,12 @@ struct Demande {
 /// La réponse de l'autre PC à un appareil qu'il a bien voulu écouter.
 #[derive(Debug, Serialize, Deserialize, PartialEq, Eq)]
 pub enum Reponse {
-    Accepte { nom: String },
+    Accepte {
+        nom: String,
+        /// Vrai si la session donne la souris et le clavier. C'est le PC contrôlé qui le fait respecter.
+        #[serde(default)]
+        controle: bool,
+    },
     Refuse,
 }
 
@@ -65,9 +70,15 @@ pub trait Hote: Send + Sync + 'static {
     fn nom(&self) -> String;
     /// Demande l'accord pour une session avec un PC appairé et montre qu'elle est en cours ; faux si la personne
     /// refuse, ne répond pas, ou si rien ne peut le lui montrer.
-    fn demander_session(&self, cle: EndpointId) -> impl Future<Output = bool> + Send;
+    /// Rend rien pour un refus, ou le droit accordé : vrai pour contrôler, faux pour voir seulement.
+    fn demander_session(&self, cle: EndpointId) -> impl Future<Output = Option<bool>> + Send;
     /// Tient la session acceptée jusqu'à la coupure, d'un côté ou de l'autre.
-    fn tenir(&self, cle: EndpointId, connexion: Connection) -> impl Future<Output = ()> + Send;
+    fn tenir(
+        &self,
+        cle: EndpointId,
+        connexion: Connection,
+        controle: bool,
+    ) -> impl Future<Output = ()> + Send;
     /// Un PC inconnu a été renvoyé sans réponse.
     fn inconnu(&self);
 }
@@ -131,11 +142,17 @@ async fn traiter<H: Hote>(connexion: Connection, hote: &H) {
     }
 
     let reponse = if hote.connu(&cle) {
-        Reponse::Accepte { nom: hote.nom() }
+        Reponse::Accepte {
+            nom: hote.nom(),
+            controle: false,
+        }
     } else if demande.secret.is_some_and(|s| hote.presenter(&s)) {
         let accord = tokio::time::timeout(DELAI_ACCORD, hote.demander(cle, &demande.nom)).await;
         if accord == Ok(true) && hote.adopter(cle, &demande.nom) {
-            Reponse::Accepte { nom: hote.nom() }
+            Reponse::Accepte {
+                nom: hote.nom(),
+                controle: false,
+            }
         } else {
             Reponse::Refuse
         }
@@ -169,21 +186,23 @@ async fn traiter_session<H: Hote>(connexion: Connection, mut envoi: SendStream, 
     }
     // Si l'autre abandonne pendant que la question est à l'écran, elle est retirée.
     let accord = tokio::select! {
-        accord = tokio::time::timeout(DELAI_ACCORD, hote.demander_session(cle)) => accord == Ok(true),
-        _ = connexion.closed() => false,
+        accord = tokio::time::timeout(DELAI_ACCORD, hote.demander_session(cle)) => accord.ok().flatten(),
+        _ = connexion.closed() => None,
     };
-    let reponse = if accord {
-        Reponse::Accepte { nom: hote.nom() }
-    } else {
-        Reponse::Refuse
+    let reponse = match accord {
+        Some(controle) => Reponse::Accepte {
+            nom: hote.nom(),
+            controle,
+        },
+        None => Reponse::Refuse,
     };
     let partie = repondre(&mut envoi, &reponse).await;
-    if accord {
+    if let Some(controle) = accord {
         // Même si la réponse n'est pas partie : `tenir` retire alors ce qui annonçait la session.
         if !partie {
             connexion.close(0u32.into(), b"");
         }
-        hote.tenir(cle, connexion).await;
+        hote.tenir(cle, connexion, controle).await;
     } else if partie {
         let _ = tokio::time::timeout(DELAI_LIAISON, connexion.closed()).await;
     }
@@ -221,8 +240,8 @@ pub async fn se_presenter(
     reponse.ok().flatten().ok_or(Erreur::SansReponse)
 }
 
-/// Demande une session à un PC appairé. Rend la liaison, à garder ouverte tant que dure la session, ou rien s'il
-/// refuse.
+/// Demande une session à un PC appairé. Rend la liaison, à garder ouverte tant que dure la session, et vrai si le
+/// contrôle est accordé ; rien s'il refuse.
 ///
 /// # Errors
 /// L'autre PC ne répond pas, ou coupe sans répondre.
@@ -230,7 +249,7 @@ pub async fn ouvrir_session(
     point: &Endpoint,
     cible: EndpointAddr,
     nom: &str,
-) -> Result<Option<Connection>, Erreur> {
+) -> Result<Option<(Connection, bool)>, Erreur> {
     let connexion = tokio::time::timeout(DELAI_LIAISON, point.connect(cible, ALPN))
         .await
         .map_err(|_| Erreur::Injoignable)?
@@ -252,7 +271,7 @@ pub async fn ouvrir_session(
         .ok()
         .flatten()
     {
-        Some(Reponse::Accepte { .. }) => Ok(Some(connexion)),
+        Some(Reponse::Accepte { controle, .. }) => Ok(Some((connexion, controle))),
         Some(Reponse::Refuse) => {
             connexion.close(0u32.into(), b"");
             Ok(None)
@@ -319,11 +338,11 @@ mod tests {
         fn nom(&self) -> String {
             "Salon".to_owned()
         }
-        async fn demander_session(&self, _cle: EndpointId) -> bool {
+        async fn demander_session(&self, _cle: EndpointId) -> Option<bool> {
             self.demandes.lock().unwrap().push("session".to_owned());
-            self.accorde
+            self.accorde.then_some(true)
         }
-        async fn tenir(&self, _cle: EndpointId, connexion: Connection) {
+        async fn tenir(&self, _cle: EndpointId, connexion: Connection, _controle: bool) {
             *self.tenue.lock().unwrap() = Some(connexion.clone());
             connexion.closed().await;
             *self.finies.lock().unwrap() += 1;
@@ -357,10 +376,11 @@ mod tests {
     #[tokio::test(flavor = "multi_thread")]
     async fn le_visiteur_coupe_et_l_hote_le_voit_aussitot() {
         let (hote, adresse, visiteur) = avec_visiteur_connu(true).await;
-        let session = ouvrir_session(&visiteur, adresse, "Bureau")
+        let (session, controle) = ouvrir_session(&visiteur, adresse, "Bureau")
             .await
             .unwrap()
             .unwrap();
+        assert!(controle);
         assert!(en_moins_d_une_seconde(|| hote.tenue.lock().unwrap().is_some()).await);
         assert_eq!(*hote.finies.lock().unwrap(), 0);
 
@@ -371,10 +391,11 @@ mod tests {
     #[tokio::test(flavor = "multi_thread")]
     async fn l_hote_coupe_et_le_visiteur_le_voit_aussitot() {
         let (hote, adresse, visiteur) = avec_visiteur_connu(true).await;
-        let session = ouvrir_session(&visiteur, adresse, "Bureau")
+        let (session, controle) = ouvrir_session(&visiteur, adresse, "Bureau")
             .await
             .unwrap()
             .unwrap();
+        assert!(controle);
         assert!(en_moins_d_une_seconde(|| hote.tenue.lock().unwrap().is_some()).await);
 
         hote.tenue
@@ -440,14 +461,16 @@ mod tests {
         assert_eq!(
             reponse,
             Reponse::Accepte {
-                nom: "Salon".to_owned()
+                nom: "Salon".to_owned(),
+                controle: false
             }
         );
         let reponse = se_presenter(&visiteur, adresse, None, "Bureau").await.unwrap();
         assert_eq!(
             reponse,
             Reponse::Accepte {
-                nom: "Salon".to_owned()
+                nom: "Salon".to_owned(),
+                controle: false
             }
         );
         // La personne n'a été dérangée qu'une fois.

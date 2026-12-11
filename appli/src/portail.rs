@@ -21,6 +21,7 @@ use tokio::sync::oneshot;
 use crate::appairage::{self, Appareil, Appareils, Guichet, Invitation};
 use crate::bandeau;
 use crate::liaison::{self, Hote, Reponse};
+use crate::saisie::Entree;
 use crate::video;
 use crate::vue::Vue;
 
@@ -47,6 +48,8 @@ pub enum Genre {
 
 /// La session en cours : une seule à la fois sur ce PC.
 struct Active {
+    /// La souris et le clavier sont accordés.
+    controle: bool,
     /// La clé du PC en face : oublier ce PC coupe la session.
     cle: String,
     nom: String,
@@ -56,13 +59,21 @@ struct Active {
     connexion: Option<Connection>,
 }
 
+/// Ta réponse à une demande.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Choix {
+    Refus,
+    Voir,
+    Controler,
+}
+
 /// Une demande en attente de ta réponse.
 struct EnCours {
     genre: Genre,
     numero: u32,
     nom: String,
     empreinte: String,
-    reponse: Option<oneshot::Sender<bool>>,
+    reponse: Option<oneshot::Sender<Choix>>,
 }
 
 /// Ce que partagent les commandes et la réception.
@@ -99,6 +110,14 @@ pub struct DemandeVue {
 pub struct SessionVue {
     nom: String,
     recue: bool,
+    controle: bool,
+}
+
+/// Ce que montre le bandeau.
+#[derive(Serialize)]
+pub struct Visiteur {
+    nom: String,
+    controle: bool,
 }
 
 #[derive(Serialize)]
@@ -192,13 +211,13 @@ impl Coeur {
 
 impl Coeur {
     /// Pose la question à l'écran ; faux sans réponse, ou si une autre question attend déjà.
-    async fn questionner(&self, genre: Genre, cle: EndpointId, nom: &str) -> bool {
+    async fn questionner(&self, genre: Genre, cle: EndpointId, nom: &str) -> Choix {
         let numero = self.numero.fetch_add(1, Ordering::Relaxed);
         let (envoi, reponse) = oneshot::channel();
         {
             let mut demande = verrou(&self.demande);
             if demande.is_some() {
-                return false;
+                return Choix::Refus;
             }
             *demande = Some(EnCours {
                 genre,
@@ -211,7 +230,14 @@ impl Coeur {
         let _retrait = Retrait(self, numero);
         self.signaler();
         fenetre::ramener(&self.app);
-        reponse.await.unwrap_or(false)
+        reponse.await.unwrap_or(Choix::Refus)
+    }
+
+    /// Quelqu'un contrôle-t-il ce PC ? Il pourrait alors répondre à ta place aux demandes.
+    fn controle_recu(&self) -> bool {
+        verrou(&self.session)
+            .as_ref()
+            .is_some_and(|s| s.recue && s.controle)
     }
 
     /// Attend la fin de la session, puis retire tout ce qui l'annonçait.
@@ -299,34 +325,40 @@ impl Hote for Reception {
 
     async fn demander(&self, cle: EndpointId, nom: &str) -> bool {
         let nom = appairage::nettoyer_nom(nom);
-        let accord = self.0.questionner(Genre::Appairage, cle, &nom).await;
+        // Pendant un contrôle à distance, personne d'autre ne s'appaire : l'accord pourrait venir de là-bas.
+        let accord =
+            !self.0.controle_recu() && self.0.questionner(Genre::Appairage, cle, &nom).await != Choix::Refus;
         if !accord {
             self.0.noter(&format!("appairage refusé : {nom}"));
         }
         accord
     }
 
-    async fn demander_session(&self, cle: EndpointId) -> bool {
+    async fn demander_session(&self, cle: EndpointId) -> Option<bool> {
         let coeur = &*self.0;
         // Le nom retenu à l'appairage, pas celui que l'autre annonce aujourd'hui.
-        let Some(nom) = verrou(&coeur.appareils)
+        let nom = verrou(&coeur.appareils)
             .trouver(&cle.to_string())
-            .map(|a| a.nom.clone())
-        else {
-            return false;
-        };
+            .map(|a| a.nom.clone())?;
         coeur.noter(&format!("session demandée par {nom}"));
-        if verrou(&coeur.session).is_some() || !coeur.questionner(Genre::Session, cle, &nom).await {
+        let choix = if verrou(&coeur.session).is_some() {
+            Choix::Refus
+        } else {
+            coeur.questionner(Genre::Session, cle, &nom).await
+        };
+        if choix == Choix::Refus {
             coeur.noter(&format!("session refusée : {nom}"));
-            return false;
+            return None;
         }
+        let controle = choix == Choix::Controler;
         // Inscrite avant le bandeau, qui y lit le nom à afficher.
         {
             let mut session = verrou(&coeur.session);
             if session.is_some() {
-                return false;
+                return None;
             }
             *session = Some(Active {
+                controle,
                 cle: cle.to_string(),
                 nom: nom.clone(),
                 recue: true,
@@ -337,17 +369,18 @@ impl Hote for Reception {
             *verrou(&coeur.session) = None;
             coeur.noter(&format!("session refusée : le bandeau ne s'affiche pas ({nom})"));
             coeur.signaler();
-            return false;
+            return None;
         }
-        coeur.noter(&format!("session acceptée : {nom}"));
+        let droit = if controle { "contrôle" } else { "voir seulement" };
+        coeur.noter(&format!("session acceptée ({droit}) : {nom}"));
         coeur.signaler();
-        true
+        Some(controle)
     }
 
-    async fn tenir(&self, _cle: EndpointId, connexion: Connection) {
+    async fn tenir(&self, _cle: EndpointId, connexion: Connection, controle: bool) {
         // L'écran ne part qu'ici : après l'accord, et pour cette liaison seulement.
         tokio::join!(
-            video::emettre(connexion.clone()),
+            video::emettre(connexion.clone(), controle),
             self.0.suivre_session(connexion)
         );
     }
@@ -434,6 +467,7 @@ impl Portail {
         let session = verrou(&coeur.session).as_ref().map(|s| SessionVue {
             nom: s.nom.clone(),
             recue: s.recue,
+            controle: s.controle,
         });
         let demande = verrou(&coeur.demande).as_ref().map(|d| DemandeVue {
             genre: d.genre,
@@ -490,6 +524,9 @@ impl Portail {
     /// Ouvre la réception si elle ne l'est pas, puis une invitation neuve.
     pub async fn inviter(&self, app: &AppHandle, dossier: &Dossier) -> Result<InvitationVue, String> {
         let coeur = self.coeur(app, dossier)?;
+        if coeur.controle_recu() {
+            return Err("pas d'invitation pendant qu'un autre PC contrôle celui-ci".to_owned());
+        }
         let point = self.ecouter(&coeur).await?;
         let adresses = adresses_locales(&point).await;
         if adresses.is_empty() {
@@ -534,13 +571,19 @@ impl Portail {
         dossier: &Dossier,
         numero: u32,
         accepte: bool,
+        controle: bool,
     ) -> Result<(), String> {
         let coeur = self.coeur(app, dossier)?;
         let envoi = verrou(&coeur.demande)
             .as_mut()
             .filter(|d| d.numero == numero)
             .and_then(|d| d.reponse.take());
-        match envoi.map(|e| e.send(accepte)) {
+        let choix = match (accepte, controle) {
+            (false, _) => Choix::Refus,
+            (true, false) => Choix::Voir,
+            (true, true) => Choix::Controler,
+        };
+        match envoi.map(|e| e.send(choix)) {
             Some(Ok(())) => Ok(()),
             _ => Err("cette demande n'attend plus de réponse".to_owned()),
         }
@@ -567,7 +610,7 @@ impl Portail {
             .joindre(&coeur, invitation.cle, &adresses, Some(invitation.secret))
             .await?;
         match reponse {
-            Reponse::Accepte { nom } => {
+            Reponse::Accepte { nom, .. } => {
                 let nom = appairage::nettoyer_nom(&nom);
                 coeur.retenir(invitation.cle.to_string(), &nom, adresses)?;
                 Ok(nom)
@@ -631,8 +674,8 @@ impl Portail {
         let cible =
             EndpointAddr::from_parts(identite, appareil.adresses.iter().copied().map(TransportAddr::Ip));
         let reponse = liaison::ouvrir_session(&point, cible, &nom_du_pc()).await;
-        let connexion = match reponse {
-            Ok(Some(connexion)) => connexion,
+        let (connexion, controle) = match reponse {
+            Ok(Some(accorde)) => accorde,
             Ok(None) => {
                 point.close().await;
                 return Err(format!("{} a refusé, ou n'a pas répondu", appareil.nom));
@@ -648,6 +691,7 @@ impl Portail {
                 true
             } else {
                 *session = Some(Active {
+                    controle,
                     cle: appareil.cle.clone(),
                     nom: appareil.nom.clone(),
                     recue: false,
@@ -666,7 +710,7 @@ impl Portail {
         // Le point d'accès vit aussi longtemps que la session.
         tauri::async_runtime::spawn(async move {
             tokio::join!(
-                suivi.vue.suivre(connexion.clone()),
+                suivi.vue.suivre(connexion.clone(), controle),
                 suivi.suivre_session(connexion)
             );
             point.close().await;
@@ -684,6 +728,13 @@ impl Portail {
     ) -> Result<(), String> {
         self.coeur(app, dossier)?.vue.brancher(canal);
         Ok(())
+    }
+
+    /// La souris et le clavier de la personne qui contrôle.
+    pub fn saisir(&self, entrees: &[Entree]) {
+        if let Some(coeur) = self.coeur.get() {
+            coeur.vue.saisir(entrees);
+        }
     }
 
     /// La fenêtre a affiché une image : une autre peut lui être remise.
@@ -705,11 +756,14 @@ impl Portail {
         }
     }
 
-    /// Le nom du PC connecté à celui-ci, pour le bandeau.
-    pub fn visiteur(&self) -> Option<String> {
+    /// Le PC connecté à celui-ci, pour le bandeau.
+    pub fn visiteur(&self) -> Option<Visiteur> {
         let coeur = self.coeur.get()?;
         let session = verrou(&coeur.session);
-        session.as_ref().filter(|s| s.recue).map(|s| s.nom.clone())
+        session.as_ref().filter(|s| s.recue).map(|s| Visiteur {
+            nom: s.nom.clone(),
+            controle: s.controle,
+        })
     }
 
     pub fn oublier(&self, app: &AppHandle, dossier: &Dossier, cle: &str) -> Result<(), String> {
