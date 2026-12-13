@@ -40,6 +40,8 @@
   let avantPareFeu = $state<'recevoir' | 'inviter' | null>(null);
   /** L'explication ne se redonne pas à chaque clic : une fois par lancement. */
   let explique = false;
+  /** Pourquoi la règle n'a pas changé. Dit près du bouton : la ligne d'état du bas de page sort de l'écran. */
+  let refusPareFeu = $state('');
 
   const etat = $derived(portail.etat);
 
@@ -79,6 +81,7 @@
   /** Ouvre ou retire la règle (Windows demande l'accord) ; rend l'erreur à dire, ou '' si c'est fait. */
   async function regler(ouvrir: boolean): Promise<string> {
     occupe = true;
+    refusPareFeu = '';
     try {
       pareFeu = await reglerPareFeu(ouvrir);
       return '';
@@ -92,7 +95,7 @@
 
   async function reglageManuel(ouvrir: boolean) {
     const erreur = await regler(ouvrir);
-    if (erreur) signaler(ouvrir ? `${erreur}${SANS_REGLE}` : erreur, true);
+    if (erreur) refusPareFeu = ouvrir ? `${erreur}${SANS_REGLE}` : erreur;
     else signaler(ouvrir ? 'Le pare-feu laisse tes PC appairés te joindre.' : 'La règle du pare-feu est retirée.');
   }
 
@@ -130,7 +133,7 @@
     const refus = autoriser ? await regler(true) : '';
     if (voulu === 'recevoir') await lancerReception();
     else if (voulu === 'inviter') await lancerInvitation();
-    if (refus) signaler(`${refus}${SANS_REGLE}`, true);
+    if (refus) refusPareFeu = `${refus}${SANS_REGLE}`;
   }
 
   const copier = () =>
@@ -229,6 +232,7 @@
       {/if}
     </p>
   {/if}
+  {#if refusPareFeu}<p class="erreur" role="alert">{refusPareFeu}</p>{/if}
   <div class="actions">
     {#if pareFeu === 'ouverte'}
       <Bouton genre="discret" desactive={occupe} onclick={() => void reglageManuel(false)}>
