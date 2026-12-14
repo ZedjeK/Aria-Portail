@@ -9,6 +9,7 @@ use tauri::ipc::{Channel, InvokeResponseBody};
 use tauri::{AppHandle, State};
 
 use crate::bandeau::Pret;
+use crate::pare_feu::{self, EtatRegle};
 use crate::portail::{EtatVu, InvitationVue, Portail, Visiteur};
 use crate::saisie::Entree;
 
@@ -135,6 +136,19 @@ pub fn regarder(
 #[tauri::command]
 pub fn image_affichee(portail: State<'_, Portail>) {
     portail.image_affichee();
+}
+
+/// Où en est la règle du pare-feu : lue sans droits administrateur.
+#[tauri::command(async)]
+pub fn etat_pare_feu() -> Result<EtatRegle, String> {
+    pare_feu::etat()
+}
+
+/// Ouvre (`ouvrir`) ou retire la règle du pare-feu. Windows demande l'accord administrateur ; la commande attend la
+/// réponse, d'où son fil à part.
+#[tauri::command(async)]
+pub fn regler_pare_feu(app: AppHandle, ouvrir: bool) -> Result<EtatRegle, String> {
+    pare_feu::regler(&app, ouvrir)
 }
 
 /// Les gestes arrivent par petits paquets, une fois par image affichée au plus.

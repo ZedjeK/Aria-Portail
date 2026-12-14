@@ -21,6 +21,8 @@ const COMMANDES_APPLI: &[&str] = &[
     "rejoindre",
     "tester_liaison",
     "oublier_appareil",
+    "etat_pare_feu",
+    "regler_pare_feu",
 ];
 
 fn main() {
