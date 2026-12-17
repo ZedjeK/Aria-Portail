@@ -5,13 +5,16 @@ export type Message =
   | { genre: 'image'; cle: boolean; octets: Uint8Array }
   | { genre: 'erreur'; texte: string }
   /** La fenêtre active là-bas refuse (vrai) ou accepte de nouveau la souris et le clavier. */
-  | { genre: 'reservee'; oui: boolean };
+  | { genre: 'reservee'; oui: boolean }
+  /** L'image suivante répond à cette question de délai. */
+  | { genre: 'sonde'; numero: number };
 
 /** Les valeurs du premier octet, celles de vue.rs. */
 const SUITE = 0;
 const CLE = 1;
 const ERREUR = 2;
 const RESERVEE = 3;
+const SONDE = 4;
 
 /** Rien si le message est vide ou d'un genre inconnu. */
 export function lireMessage(recu: ArrayBuffer): Message | null {
@@ -20,6 +23,10 @@ export function lireMessage(recu: ArrayBuffer): Message | null {
   const contenu = octets.subarray(1);
   if (genre === ERREUR) return { genre: 'erreur', texte: new TextDecoder().decode(contenu) };
   if (genre === RESERVEE) return { genre: 'reservee', oui: contenu[0] === 1 };
+  if (genre === SONDE) {
+    if (contenu.length !== 4) return null;
+    return { genre: 'sonde', numero: new DataView(recu).getUint32(1) };
+  }
   if (genre === SUITE || genre === CLE) return { genre: 'image', cle: genre === CLE, octets: contenu };
   return null;
 }

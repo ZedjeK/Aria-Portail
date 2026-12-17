@@ -4,8 +4,9 @@
 -->
 <script lang="ts">
   import { Bouton, Panneau, messageErreur } from 'aria-interface';
-  import { couperSession, imageAffichee, regarder, saisir } from '../api';
+  import { couperSession, imageAffichee, mesurerSession, regarder, saisir, type Mesure } from '../api';
   import { codecH264, lireMessage } from '../flux';
+  import { texteMesure } from '../mesure';
   import { portail } from '../portail.svelte';
   import { bouton, empiler, frappe, molette, position, relache, texte, type Entree } from '../saisie';
 
@@ -21,6 +22,8 @@
   let souci = $state('');
   let reservee = $state(false);
   let champ = $state<HTMLTextAreaElement | null>(null);
+  let mesureVisible = $state(true);
+  let mesure = $state.raw<Mesure | null>(null);
 
   const nom = $derived(portail.etat?.session?.nom ?? '');
   const controle = $derived(portail.etat?.session?.controle ?? false);
@@ -126,9 +129,13 @@
     let decodeur: VideoDecoder | null = null;
     let numero = 0;
     let fini = false;
+    /** La question de délai que portera la prochaine image décodée. */
+    let aPorter: number | null = null;
+    /** Le rang de décodage de l'image qui répond, et sa question. */
+    let attendue: { rang: number; sonde: number } | null = null;
 
-    const accuser = () => {
-      imageAffichee().catch((e: unknown) => (souci = messageErreur(e)));
+    const accuser = (sonde: number | null = null) => {
+      imageAffichee(sonde).catch((e: unknown) => (souci = messageErreur(e)));
     };
 
     function creer(codec: string): VideoDecoder {
@@ -140,8 +147,13 @@
             largeur = trame.displayWidth;
           }
           dessin?.drawImage(trame, 0, 0);
+          let sonde: number | null = null;
+          if (attendue && trame.timestamp >= attendue.rang) {
+            sonde = attendue.sonde;
+            attendue = null;
+          }
           trame.close();
-          accuser();
+          accuser(sonde);
         },
         error(e) {
           souci = `l'image ne se décode pas : ${e.message}`;
@@ -166,6 +178,10 @@
         souci = message.texte;
         return;
       }
+      if (message?.genre === 'sonde') {
+        aPorter = message.numero;
+        return;
+      }
       if (message?.genre !== 'image') return;
       if (!decodeur) {
         const codec = message.cle ? codecH264(message.octets) : null;
@@ -177,6 +193,10 @@
         souci = '';
       }
       numero += 1;
+      if (aPorter !== null) {
+        attendue = { rang: numero, sonde: aPorter };
+        aPorter = null;
+      }
       decodeur.decode(
         new EncodedVideoChunk({ type: message.cle ? 'key' : 'delta', timestamp: numero, data: message.octets }),
       );
@@ -190,6 +210,25 @@
     return () => {
       fini = true;
       if (decodeur && decodeur.state !== 'closed') decodeur.close();
+    };
+  });
+
+  /** La mesure attend la première image : le démarrage de la session n'est pas un délai d'affichage. */
+  const aMesurer = $derived(mesureVisible && largeur > 0);
+
+  // Une fois par seconde tant que la mesure est affichée : masquée, plus rien n'est mesuré.
+  $effect(() => {
+    if (!aMesurer) return;
+    const relever = () => {
+      mesurerSession()
+        .then((m) => (mesure = m))
+        .catch((e: unknown) => (souci = messageErreur(e)));
+    };
+    relever();
+    const horloge = setInterval(relever, 1000);
+    return () => {
+      clearInterval(horloge);
+      mesure = null;
     };
   });
 
@@ -209,6 +248,9 @@
 <Panneau titre="Écran de {nom}">
   <div class="actions">
     <Bouton petit onclick={() => (reelle = !reelle)}>{reelle ? 'Ajuster à la fenêtre' : 'Taille réelle'}</Bouton>
+    <Bouton petit genre="discret" onclick={() => (mesureVisible = !mesureVisible)}>
+      {mesureVisible ? 'Masquer la mesure' : 'Afficher la mesure'}
+    </Bouton>
     <Bouton petit genre="principal" onclick={() => void couper()}>Couper</Bouton>
   </div>
   {#if souci}<p class="erreur" role="alert">{souci}</p>{/if}
@@ -216,6 +258,7 @@
   <p class="discret">
     {controle ? 'Tu contrôles ce PC : clique sur l’image pour taper au clavier.' : 'Tu vois ce PC, sans le contrôler.'}
   </p>
+  {#if mesureVisible}<p class="discret mesure">{texteMesure(mesure)}</p>{/if}
   {#if reservee}
     <p class="erreur" role="alert">
       La fenêtre active là-bas est lancée en administrateur : Windows y ignore ta souris et ton clavier.
@@ -242,8 +285,14 @@
 <style>
   .actions {
     display: flex;
+    flex-wrap: wrap;
     justify-content: flex-end;
     gap: 8px;
+  }
+
+  /* Des chiffres de même largeur : la ligne ne tremble pas à chaque seconde. */
+  .mesure {
+    font-variant-numeric: tabular-nums;
   }
 
   .cadre {
