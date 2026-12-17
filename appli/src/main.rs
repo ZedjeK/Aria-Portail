@@ -10,6 +10,7 @@ mod bandeau;
 mod capture;
 mod commandes;
 mod liaison;
+mod mesure;
 mod pare_feu;
 mod portail;
 mod saisie;
@@ -78,6 +79,7 @@ fn main() {
                 commandes::saisir,
                 commandes::regarder,
                 commandes::image_affichee,
+                commandes::mesurer_session,
                 commandes::ouvrir_session,
                 commandes::couper_session,
                 commandes::visiteur,

@@ -375,9 +375,9 @@ fn forcer_image_cle(mft: &IMFTransform) {
     }
 }
 
-/// Une image encodée, ou rien si l'encodeur a changé son format de sortie.
+/// Une image encodée et son heure de prise, ou rien si l'encodeur a changé son format de sortie.
 #[allow(unsafe_code)]
-fn lire_sortie(mft: &IMFTransform) -> Resultat<Option<Image>> {
+fn lire_sortie(mft: &IMFTransform) -> Resultat<Option<(i64, Image)>> {
     // SAFETY : l'encodeur matériel fournit l'échantillon ; le tampon est déverrouillé après copie.
     unsafe {
         let mut tampons = [MFT_OUTPUT_DATA_BUFFER::default()];
@@ -396,6 +396,8 @@ fn lire_sortie(mft: &IMFTransform) -> Resultat<Option<Image>> {
             Err(e) => return Err(e.into()),
         }
         let echantillon = echantillon.ok_or("sortie vide")?;
+        // Sans heure, l'image est tenue pour la plus récente.
+        let temps = echantillon.GetSampleTime().unwrap_or(i64::MAX);
         let cle = echantillon.GetUINT32(&MFSampleExtension_CleanPoint).unwrap_or(0) == 1;
         let contigu = echantillon.ConvertToContiguousBuffer()?;
         let mut debut = std::ptr::null_mut();
@@ -413,7 +415,14 @@ fn lire_sortie(mft: &IMFTransform) -> Resultat<Option<Image>> {
             entete.extend_from_slice(&octets);
             octets = entete;
         }
-        Ok(Some(Image { cle, octets }))
+        Ok(Some((
+            temps,
+            Image {
+                cle,
+                repond: None,
+                octets,
+            },
+        )))
     }
 }
 
@@ -464,24 +473,35 @@ fn une_passe(ordres: &Ordres, envoyer: &mut dyn FnMut(Image) -> bool) -> Resulta
     let mut rang = 0;
     let mut demandes = 0u32;
     let mut prise_faite = false;
+    // La question de délai prise en charge : l'heure de l'image qui la portera, et son numéro.
+    let mut a_repondre: Option<(i64, u32)> = None;
     while !ordres.arret.load(Ordering::Relaxed) {
         // On vide la file sans attendre : une image encodée ne reste jamais bloquée derrière un écran immobile.
         while let Some(genre) = evenement(&file)? {
             if genre == METransformNeedInput.0 as u32 {
                 demandes += 1;
             } else if genre == METransformHaveOutput.0 as u32
-                && let Some(image) = lire_sortie(&mft)?
-                && !envoyer(image)
+                && let Some((temps, mut image)) = lire_sortie(&mft)?
             {
-                return Ok(false);
+                if let Some((depuis, numero)) = a_repondre
+                    && temps >= depuis
+                {
+                    image.repond = Some(numero);
+                    a_repondre = None;
+                }
+                if !envoyer(image) {
+                    return Ok(false);
+                }
             }
         }
         if demandes == 0 || derniere.elapsed() < intervalle {
             std::thread::sleep(Duration::from_millis(1));
             continue;
         }
-        // Un écran immobile ne donne rien : la dernière image est rejouée si l'autre en demande une complète.
-        let rejouer = prise_faite && ordres.cle.load(Ordering::Relaxed);
+        // Un écran immobile ne donne rien : la dernière image est rejouée si l'autre en demande une complète, ou
+        // mesure son délai.
+        let rejouer =
+            prise_faite && (ordres.cle.load(Ordering::Relaxed) || ordres.sonde.load(Ordering::Relaxed) != 0);
         match ecran.prendre()? {
             Prise::Retaille => return Ok(true),
             Prise::Rien if !rejouer => continue,
@@ -493,6 +513,10 @@ fn une_passe(ordres: &Ordres, envoyer: &mut dyn FnMut(Image) -> bool) -> Resulta
         }
         derniere = Instant::now();
         let temps = i64::try_from(depart.elapsed().as_nanos() / 100)?;
+        let numero = ordres.sonde.swap(0, Ordering::Relaxed);
+        if numero != 0 {
+            a_repondre = Some((temps, numero));
+        }
         soumettre(&mft, ecran.convertir(rang)?, temps)?;
         rang = (rang + 1) % TEXTURES;
         demandes -= 1;
@@ -535,10 +559,16 @@ pub fn diffuser(ordres: &Ordres, mut envoyer: impl FnMut(Image) -> bool) -> Resu
 mod tests {
     use super::*;
 
+    /// Windows ne duplique un écran qu'une fois par processus : ces essais passent l'un après l'autre.
+    static UN_SEUL_ECRAN: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
     /// Demande une vraie carte graphique et un bureau ouvert : `cargo test -- --ignored` sur un PC.
     #[test]
     #[ignore = "demande un écran et un encodeur matériel"]
     fn la_premiere_image_est_complete_meme_sur_un_ecran_immobile() {
+        let _ecran = UN_SEUL_ECRAN
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let ordres = Ordres::default();
         let debut = Instant::now();
         let mut premiere = None;
@@ -551,5 +581,42 @@ mod tests {
         assert!(image.cle);
         assert!(a_un_sps(&image.octets));
         assert!(debut.elapsed() < Duration::from_secs(10));
+    }
+
+    /// Comme l'essai précédent : un écran et une carte graphique, `cargo test -- --ignored` sur un PC.
+    #[test]
+    #[ignore = "demande un écran et un encodeur matériel"]
+    fn une_question_de_delai_recoit_son_image_meme_sur_un_ecran_immobile() {
+        let _ecran = UN_SEUL_ECRAN
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let ordres = Ordres::default();
+        let fini = std::sync::atomic::AtomicBool::new(false);
+        let (mut posee, mut repondue) = (None, None);
+        std::thread::scope(|fils| {
+            // Sans image qui réponde, l'essai s'arrête au lieu de rester bloqué.
+            fils.spawn(|| {
+                let debut = Instant::now();
+                while !fini.load(Ordering::Relaxed) && debut.elapsed() < Duration::from_secs(10) {
+                    std::thread::sleep(Duration::from_millis(20));
+                }
+                ordres.arret.store(true, Ordering::Relaxed);
+            });
+            diffuser(&ordres, |image| match posee {
+                None => {
+                    posee = Some(Instant::now());
+                    ordres.sonde.store(7, Ordering::Relaxed);
+                    true
+                }
+                Some(depart) if image.repond == Some(7) => {
+                    repondue = Some(depart.elapsed());
+                    false
+                }
+                Some(_) => true,
+            })
+            .unwrap();
+            fini.store(true, Ordering::Relaxed);
+        });
+        assert!(repondue.unwrap() < Duration::from_secs(1));
     }
 }

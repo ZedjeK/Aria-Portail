@@ -21,6 +21,7 @@ use tokio::sync::oneshot;
 use crate::appairage::{self, Appareil, Appareils, Guichet, Invitation};
 use crate::bandeau;
 use crate::liaison::{self, Hote, Reponse};
+use crate::mesure::Releve;
 use crate::saisie::Entree;
 use crate::video;
 use crate::vue::Vue;
@@ -738,10 +739,15 @@ impl Portail {
     }
 
     /// La fenêtre a affiché une image : une autre peut lui être remise.
-    pub fn image_affichee(&self) {
+    pub fn image_affichee(&self, sonde: Option<u32>) {
         if let Some(coeur) = self.coeur.get() {
-            coeur.vue.affichee();
+            coeur.vue.affichee(sonde);
         }
+    }
+
+    /// Le délai et le débit de la session regardée, pour la mesure à l'écran.
+    pub fn mesurer(&self) -> Option<Releve> {
+        self.coeur.get()?.vue.mesurer()
     }
 
     pub fn couper(&self, app: &AppHandle, dossier: &Dossier) -> Result<(), String> {

@@ -9,6 +9,7 @@ use tauri::ipc::{Channel, InvokeResponseBody};
 use tauri::{AppHandle, State};
 
 use crate::bandeau::Pret;
+use crate::mesure::Releve;
 use crate::pare_feu::{self, EtatRegle};
 use crate::portail::{EtatVu, InvitationVue, Portail, Visiteur};
 use crate::saisie::Entree;
@@ -134,8 +135,14 @@ pub fn regarder(
 }
 
 #[tauri::command]
-pub fn image_affichee(portail: State<'_, Portail>) {
-    portail.image_affichee();
+pub fn image_affichee(portail: State<'_, Portail>, sonde: Option<u32>) {
+    portail.image_affichee(sonde);
+}
+
+/// Le délai et le débit de la session que tu regardes ; l'interface la relève chaque seconde tant qu'elle l'affiche.
+#[tauri::command]
+pub fn mesurer_session(portail: State<'_, Portail>) -> Option<Releve> {
+    portail.mesurer()
 }
 
 /// Où en est la règle du pare-feu : lue sans droits administrateur.
