@@ -197,6 +197,10 @@ de `sauvegardes\versions\<version>\` à la place de ceux de l'appli.
 - **Connexions sortantes** : `api.github.com` pour chercher une mise à jour (si
   la case est cochée), puis `github.com` et son serveur de fichiers pour la
   télécharger, sur ton clic ; l'autre PC, sur ton réseau local (port UDP 47900), à ta demande.
+- **Connexions du moteur d'affichage** : WebView2, le moteur de Windows, joint Microsoft de lui-même, sans que l'appli
+  le demande. Vers une minute après le lancement, il interroge `edge.microsoft.com` pour mettre à jour ses composants,
+  puis les télécharge depuis `msedge.b.tlu.dl.delivery.mp.microsoft.com` (en HTTP, par le service de transfert de
+  Windows, BITS). Il cherche aussi un proxy sur ton réseau (nom `wpad`), comme un navigateur.
 - **Écoute** : le port UDP 47900, seulement de « Créer une invitation » ou « Recevoir » à « Arrêter de recevoir » ou à la fermeture.
   Une connexion venant d'une adresse publique est refusée. La liaison est chiffrée de bout en bout (QUIC, TLS 1.3),
   sans relais ni annuaire extérieur.
@@ -236,8 +240,11 @@ Appairage : une invitation interceptée avant d'avoir servi permet de demander l
 Un programme lancé sous ton compte Windows peut modifier la liste des PC appairés. Un autre PC du réseau qui connaît
 la clé publique du tien peut annuler une invitation en cours par des essais faux.
 
-WebView2, le moteur d'affichage de Windows, a ouvert des connexions de lui-même sur un prototype : leur contenu n'est
-pas encore connu ([issue 19](https://github.com/ZedjeK/Aria-Portail/issues/19)).
+WebView2 : ses connexions vers Microsoft (voir « Sécurité ») ne sont pas encore coupées. La fenêtre de l'appli est
+créée par le socle Aria, qui doit s'en charger
+([Aria-Modele#225](https://github.com/ZedjeK/Aria-Modele/issues/225)). Elles ont été relevées dans Windows Sandbox, sur
+des profils neufs de quelques minutes et sans compte Microsoft : un profil ancien ou un compte connecté peut en montrer
+d'autres.
 
 Mises à jour : l'empreinte SHA-256 vérifie que le téléchargement est intact, pas
 d'où il vient. La provenance repose sur le compte GitHub de l'auteur, sur les
