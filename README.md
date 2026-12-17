@@ -118,6 +118,11 @@ des deux côtés. Fermer l'appli, arrêter de recevoir ou oublier ce PC la coupe
 Celui qui se connecte voit l'écran principal de l'autre, ajusté à sa fenêtre ou en « Taille réelle ». Le PC regardé
 doit avoir une carte graphique capable d'encoder en H.264 ; sinon la page le dit.
 
+Pendant la session, une ligne donne le délai et le débit, rafraîchis chaque seconde ; « Masquer la mesure » la retire
+et arrête de mesurer. Le délai va d'une question posée à l'autre PC jusqu'à l'image qui y répond, dessinée chez toi :
+capture, encodage, trajet et décodage, chronométrés avec l'horloge de ton PC seulement. Le débit est celui des images
+reçues.
+
 La personne devant le PC choisit à chaque session : « Voir seulement », ou « Accepter le contrôle » pour donner aussi sa
 souris et son clavier. Celui qui contrôle clique sur l'image pour taper ; les accents passent, que les claviers soient
 AZERTY ou QWERTY.
@@ -214,7 +219,8 @@ dessus une fois.
 
 Image : l'écran principal seulement, sans curseur ni son. L'écran de connexion et les demandes d'administrateur ne se
 voient pas : l'image s'y fige, puis reprend. Un écran tourné n'est pas redressé. Un texte très fin ou coloré peut
-baver (H.264). Rien n'a encore été mesuré entre deux PC.
+baver (H.264). Rien n'a encore été mesuré entre deux PC. Un PC resté dans une version d'avant la mesure ne répond
+pas : le délai reste vide.
 
 Bandeau : il reste au-dessus des fenêtres ordinaires, pas d'une application en plein écran exclusif, ni de l'écran de
 connexion ou d'une demande d'administrateur. Si le réseau tombe, la session ne se ferme qu'après le délai de la

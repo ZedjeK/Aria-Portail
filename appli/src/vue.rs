@@ -2,12 +2,13 @@
 //! liaison patiente, et le retard ne s'accumule pas.
 
 use std::sync::{Mutex, MutexGuard, PoisonError};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use iroh::endpoint::Connection;
 use tauri::ipc::{Channel, InvokeResponseBody};
 use tokio::sync::{Notify, mpsc};
 
+use crate::mesure::{Compteur, Releve};
 use crate::saisie::Entree;
 use crate::video::{self, Bloc};
 
@@ -20,6 +21,7 @@ const SUITE: u8 = 0;
 const CLE: u8 = 1;
 const ERREUR: u8 = 2;
 const RESERVEE: u8 = 3;
+const SONDE: u8 = 4;
 /// Gestes en attente de départ ; au-delà, ils sont perdus plutôt que joués en retard.
 const GESTES_EN_ATTENTE: usize = 128;
 
@@ -39,6 +41,9 @@ pub struct Vue {
     change: Notify,
     /// La file des gestes de la session en cours, si le contrôle est accordé.
     gestes: Mutex<Option<mpsc::Sender<Entree>>>,
+    /// La liaison de la session en cours : les questions de délai y partent.
+    liaison: Mutex<Option<Connection>>,
+    compteur: Mutex<Compteur>,
 }
 
 impl Vue {
@@ -57,12 +62,35 @@ impl Vue {
         self.change.notify_one();
     }
 
-    pub fn affichee(&self) {
+    /// La fenêtre a dessiné une image ; `sonde` dit la question de délai à laquelle elle répond.
+    pub fn affichee(&self, sonde: Option<u32>) {
+        if let Some(numero) = sonde {
+            self.compteur().revenue(numero, Instant::now());
+        }
         {
             let mut etat = self.etat();
             etat.en_vol = etat.en_vol.saturating_sub(1);
         }
         self.change.notify_one();
+    }
+
+    fn compteur(&self) -> MutexGuard<'_, Compteur> {
+        self.compteur.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn liaison(&self) -> MutexGuard<'_, Option<Connection>> {
+        self.liaison.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Le délai et le débit de la session que tu regardes, ou rien hors session. Chaque relevé pose la question de
+    /// délai suivante : sans relevé, rien ne part.
+    pub fn mesurer(&self) -> Option<Releve> {
+        let connexion = self.liaison().clone()?;
+        let (releve, question) = self.compteur().relever(Instant::now());
+        if let Some(numero) = question {
+            tauri::async_runtime::spawn(async move { video::demander_sonde(&connexion, numero).await });
+        }
+        Some(releve)
     }
 
     /// Vrai si le canal attend une image complète que seul un nouvel envoi lui donnera.
@@ -104,12 +132,15 @@ impl Vue {
             }
             Bloc::Erreur(raison) => (ERREUR, raison.into_bytes()),
             Bloc::Reservee(oui) => (RESERVEE, vec![u8::from(oui)]),
+            Bloc::Sonde(numero) => (SONDE, numero.to_be_bytes().to_vec()),
         };
         let mut message = Vec::with_capacity(contenu.len() + 1);
         message.push(genre);
         message.extend_from_slice(&contenu);
         if let Some(canal) = etat.canal.as_ref()
             && canal.send(InvokeResponseBody::Raw(message)).is_ok()
+            // La fenêtre n'accuse pas un numéro de question.
+            && genre != SONDE
         {
             etat.en_vol += 1;
         }
@@ -137,13 +168,20 @@ impl Vue {
             *self.file_des_gestes() = Some(file);
             tauri::async_runtime::spawn(video::envoyer_gestes(connexion.clone(), a_envoyer))
         });
+        *self.compteur() = Compteur::default();
+        *self.liaison() = Some(connexion.clone());
         // La fenêtre a pu donner son canal avant que cette tâche démarre : rien à remettre à zéro ici.
         let (puits, mut recus) = mpsc::channel(2);
         let remises = async {
             loop {
                 tokio::select! {
                     bloc = recus.recv() => match bloc {
-                        Some(bloc) => self.remettre(bloc).await,
+                        Some(bloc) => {
+                            if let Bloc::Image(image) = &bloc {
+                                self.compteur().recu(image.octets.len());
+                            }
+                            self.remettre(bloc).await;
+                        }
                         None => break,
                     },
                     () = self.change.notified() => {}
@@ -161,6 +199,7 @@ impl Vue {
         }
         *self.etat() = Etat::default();
         *self.file_des_gestes() = None;
+        *self.liaison() = None;
         if let Some(envoi) = envoi_des_gestes {
             envoi.abort();
         }

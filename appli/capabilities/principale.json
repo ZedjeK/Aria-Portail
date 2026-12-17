@@ -10,6 +10,7 @@
     "allow-saisir",
     "allow-regarder",
     "allow-image-affichee",
+    "allow-mesurer-session",
     "allow-ouvrir-session",
     "allow-couper-session",
     "allow-repondre-demande",

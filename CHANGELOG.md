@@ -15,3 +15,4 @@ sont dans `docs/releases/`.
 - Voir l'écran principal du PC distant pendant la session, ajusté à la fenêtre ou en taille réelle.
 - Contrôler le PC distant à la souris et au clavier, si la personne en face l'accorde.
 - Pare-feu : une explication, puis l'accord de Windows, pour laisser tes PC appairés te joindre (port 47900, ce programme, réseaux privés seulement) ; « Retirer l'autorisation » la retire. « Désinstaller » ne la retire pas encore.
+- Délai et débit affichés pendant la session, chaque seconde, et masquables.

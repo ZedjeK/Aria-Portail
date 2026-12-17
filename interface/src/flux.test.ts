@@ -18,6 +18,11 @@ describe('lireMessage', () => {
     expect(lireMessage(message(3, 0))).toEqual({ genre: 'reservee', oui: false });
   });
 
+  it('lit le numéro d’une question de délai', () => {
+    expect(lireMessage(message(4, 0, 0, 1, 2))).toEqual({ genre: 'sonde', numero: 258 });
+    expect(lireMessage(message(4, 1, 2))).toBeNull();
+  });
+
   it('ignore un message vide ou d’un genre inconnu', () => {
     expect(lireMessage(message())).toBeNull();
     expect(lireMessage(message(9, 1))).toBeNull();

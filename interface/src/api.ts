@@ -92,8 +92,20 @@ export function regarder(recevoir: (message: ArrayBuffer) => void): Promise<void
   canal.onmessage = recevoir;
   return invoke<void>('regarder', { canal });
 }
-/** Une image a été affichée : le cœur peut en remettre une autre. */
-export const imageAffichee = (): Promise<void> => invoke<void>('image_affichee');
+/** Une image a été affichée : le cœur peut en remettre une autre. `sonde` : la question de délai à laquelle elle
+ *  répond. */
+export const imageAffichee = (sonde: number | null = null): Promise<void> =>
+  invoke<void>('image_affichee', { sonde });
+
+/** La mesure de la session regardée. Une valeur pas encore mesurée est nulle. */
+export interface Mesure {
+  /** En millisecondes. */
+  delai: number | null;
+  /** En kilobits par seconde. */
+  debit: number | null;
+}
+/** Relève la mesure et pose la question de délai suivante ; rien hors session. */
+export const mesurerSession = (): Promise<Mesure | null> => invoke<Mesure | null>('mesurer_session');
 
 /** Prévient quand l'état a changé ; rend la fonction qui arrête d'écouter. */
 export const ecouterPortail = (rappel: () => void): Promise<UnlistenFn> => listen('portail-change', () => rappel());

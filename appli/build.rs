@@ -13,6 +13,7 @@ const COMMANDES_APPLI: &[&str] = &[
     "saisir",
     "regarder",
     "image_affichee",
+    "mesurer_session",
     "ouvrir_session",
     "couper_session",
     "visiteur",

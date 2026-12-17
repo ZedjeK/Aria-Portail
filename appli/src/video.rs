@@ -2,7 +2,7 @@
 //! est dans [`crate::capture`] ; rien ne part tant que la session n'est pas acceptée.
 
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::time::Duration;
 
 use iroh::endpoint::{Connection, RecvStream};
@@ -24,6 +24,8 @@ const EN_ATTENTE: usize = 2;
 pub struct Image {
     /// Complète : le décodeur peut commencer par elle.
     pub cle: bool,
+    /// Chez le PC regardé : la question de délai à laquelle cette image répond.
+    pub repond: Option<u32>,
     pub octets: Vec<u8>,
 }
 
@@ -35,16 +37,21 @@ pub enum Bloc {
     Erreur(String),
     /// Vrai tant que la fenêtre active là-bas refuse la souris et le clavier à distance.
     Reservee(bool),
+    /// L'image suivante répond à cette question de délai.
+    Sonde(u32),
 }
 
 const SUITE: u8 = 0;
 const CLE: u8 = 1;
 const ERREUR: u8 = 2;
 const RESERVEE: u8 = 3;
+const SONDE: u8 = 4;
 
 /// Le premier octet d'un flux ouvert par celui qui regarde : ce qu'il porte.
 const FLUX_CLE: u8 = 1;
 const FLUX_SAISIE: u8 = 2;
+/// Suivi du numéro de la question, sur quatre octets.
+const FLUX_SONDE: u8 = 3;
 /// Gestes en attente d'être joués : au-delà, la liaison patiente.
 const GESTES_EN_ATTENTE: usize = 256;
 /// Le temps que Windows amène au premier plan la fenêtre qu'un clic vient de désigner.
@@ -56,6 +63,8 @@ pub struct Ordres {
     pub arret: AtomicBool,
     /// L'autre côté demande une image complète.
     pub cle: AtomicBool,
+    /// La question de délai en attente d'une image ; zéro quand il n'y en a pas.
+    pub sonde: AtomicU32,
 }
 
 /// La taille envoyée : paire, et réduite si l'écran dépasse ce que l'encodeur accepte.
@@ -87,7 +96,7 @@ fn entete(genre: u8, longueur: usize) -> Option<[u8; 5]> {
 /// Relit un en-tête : le genre et la longueur annoncée, ou rien si le message n'est pas acceptable.
 fn lire_entete([a, b, c, d, genre]: [u8; 5]) -> Option<(u8, usize)> {
     let longueur = usize::try_from(u32::from_be_bytes([a, b, c, d])).ok()?;
-    (longueur <= IMAGE_MAX && genre <= RESERVEE).then_some((genre, longueur))
+    (longueur <= IMAGE_MAX && genre <= SONDE).then_some((genre, longueur))
 }
 
 /// Ce que le PC regardé envoie à celui qui regarde.
@@ -95,6 +104,34 @@ enum Sortant {
     Image(Image),
     Erreur(String),
     Reservee(bool),
+}
+
+/// Les messages à écrire pour un envoi : le numéro d'une question part juste avant l'image qui y répond.
+fn messages(sortant: Sortant) -> Vec<(u8, Vec<u8>)> {
+    match sortant {
+        Sortant::Image(image) => {
+            let genre = if image.cle { CLE } else { SUITE };
+            let question = image.repond.map(|n| (SONDE, n.to_be_bytes().to_vec()));
+            question.into_iter().chain([(genre, image.octets)]).collect()
+        }
+        Sortant::Erreur(raison) => vec![(ERREUR, raison.into_bytes())],
+        Sortant::Reservee(oui) => vec![(RESERVEE, vec![u8::from(oui)])],
+    }
+}
+
+/// Ce que dit un message reçu ; rien s'il est mal formé.
+fn lire_bloc(genre: u8, contenu: Vec<u8>) -> Option<Bloc> {
+    Some(match genre {
+        ERREUR => Bloc::Erreur(String::from_utf8_lossy(&contenu).chars().take(300).collect()),
+        RESERVEE => Bloc::Reservee(contenu.first() == Some(&1)),
+        SONDE => Bloc::Sonde(u32::from_be_bytes(contenu.try_into().ok()?)),
+        SUITE | CLE => Bloc::Image(Image {
+            cle: genre == CLE,
+            repond: None,
+            octets: contenu,
+        }),
+        _ => return None,
+    })
 }
 
 /// Joue les gestes reçus, sur son propre fil, et prévient quand la fenêtre active les refuse. Quand la file se ferme,
@@ -184,6 +221,14 @@ pub async fn emettre(connexion: Connection, controle: bool) {
             }
             match genre {
                 [FLUX_CLE] => demandes.cle.store(true, Ordering::Relaxed),
+                [FLUX_SONDE] => {
+                    let mut numero = [0u8; 4];
+                    if flux.read_exact(&mut numero).await.is_ok() {
+                        demandes
+                            .sonde
+                            .store(u32::from_be_bytes(numero), Ordering::Relaxed);
+                    }
+                }
                 // Un seul flux de gestes par session.
                 [FLUX_SAISIE] => {
                     if let Some(gestes) = gestes.take() {
@@ -200,17 +245,14 @@ pub async fn emettre(connexion: Connection, controle: bool) {
         }
     };
     let envois = async {
-        while let Some(message) = recue.recv().await {
-            let (genre, octets) = match message {
-                Sortant::Image(image) => (if image.cle { CLE } else { SUITE }, image.octets),
-                Sortant::Erreur(raison) => (ERREUR, raison.into_bytes()),
-                Sortant::Reservee(oui) => (RESERVEE, vec![u8::from(oui)]),
-            };
-            let Some(entete) = entete(genre, octets.len()) else {
-                break;
-            };
-            if envoi.write_all(&entete).await.is_err() || envoi.write_all(&octets).await.is_err() {
-                break;
+        'envoi: while let Some(sortant) = recue.recv().await {
+            for (genre, octets) in messages(sortant) {
+                let Some(entete) = entete(genre, octets.len()) else {
+                    break 'envoi;
+                };
+                if envoi.write_all(&entete).await.is_err() || envoi.write_all(&octets).await.is_err() {
+                    break 'envoi;
+                }
             }
         }
     };
@@ -241,15 +283,9 @@ pub async fn recevoir(connexion: Connection, puits: mpsc::Sender<Bloc>) {
         if flux.read_exact(&mut contenu).await.is_err() {
             return;
         }
-        let bloc = if genre == ERREUR {
-            Bloc::Erreur(String::from_utf8_lossy(&contenu).chars().take(300).collect())
-        } else if genre == RESERVEE {
-            Bloc::Reservee(contenu.first() == Some(&1))
-        } else {
-            Bloc::Image(Image {
-                cle: genre == CLE,
-                octets: contenu,
-            })
+        let Some(bloc) = lire_bloc(genre, contenu) else {
+            connexion.close(0u32.into(), b"");
+            return;
         };
         if puits.send(bloc).await.is_err() {
             return;
@@ -263,6 +299,17 @@ pub async fn demander_image_cle(connexion: &Connection) {
         && demande.write_all(&[FLUX_CLE]).await.is_ok()
     {
         // Une demande perdue avec la session n'a plus d'objet.
+        let _ = demande.finish();
+    }
+}
+
+/// Pose une question de délai : la prochaine image de l'autre côté portera ce numéro.
+pub async fn demander_sonde(connexion: &Connection, numero: u32) {
+    let [a, b, c, d] = numero.to_be_bytes();
+    if let Ok(mut demande) = connexion.open_uni().await
+        && demande.write_all(&[FLUX_SONDE, a, b, c, d]).await.is_ok()
+    {
+        // Une question perdue avec la session n'a plus d'objet.
         let _ = demande.finish();
     }
 }
@@ -309,5 +356,29 @@ mod tests {
         assert_eq!(lire_entete(entete(CLE, IMAGE_MAX + 1).unwrap()), None);
         assert_eq!(lire_entete([0, 0, 0, 1, 9]), None);
         assert_eq!(lire_entete([0, 0, 0, 1, RESERVEE]), Some((RESERVEE, 1)));
+        assert_eq!(lire_entete([0, 0, 0, 4, SONDE]), Some((SONDE, 4)));
+    }
+
+    #[test]
+    fn le_numero_d_une_question_part_juste_avant_son_image() {
+        let image = |repond| {
+            Sortant::Image(Image {
+                cle: false,
+                repond,
+                octets: vec![9],
+            })
+        };
+        assert_eq!(messages(image(None)), [(SUITE, vec![9])]);
+        assert_eq!(
+            messages(image(Some(258))),
+            [(SONDE, vec![0, 0, 1, 2]), (SUITE, vec![9])]
+        );
+    }
+
+    #[test]
+    fn une_question_mal_formee_est_refusee() {
+        assert_eq!(lire_bloc(SONDE, vec![0, 0, 1, 2]), Some(Bloc::Sonde(258)));
+        assert_eq!(lire_bloc(SONDE, vec![1, 2]), None);
+        assert_eq!(lire_bloc(SONDE, vec![0; 5]), None);
     }
 }
