@@ -10,6 +10,10 @@ Chaque page suit le même plan :
 - **Conséquences** : ce que ça permet, ce que ça coûte ;
 - **À revoir si** : les signes qui doivent faire rouvrir la question.
 
+Une décision propre à une seule appli ne vient pas ici : ce dossier fait partie du socle commun, et la montée du socle
+remplace cette page. Elle va dans `docs/decisions-appli/` de l'appli, avec sa propre numérotation et son propre
+`LISEZ-MOI.md`, à créer s'il manque.
+
 Une décision ne se réécrit pas : une nouvelle page la remplace, et l'ancienne dit par quelle page elle est remplacée.
 
 | N° | Décision |
@@ -31,3 +35,7 @@ Une décision ne se réécrit pas : une nouvelle page la remplace, et l'ancienne
 | [0015](0015-sobriete.md) | La sobriété : rien ne travaille pour l'affichage fenêtre cachée, mesurer avant de régler |
 | [0016](0016-cartouche-de-famille.md) | La cartouche de famille autour du A, le même pour toutes les applis |
 | [0017](0017-appli-elevee-dossier-reserve.md) | Une appli qui tourne élevée s'installe dans un dossier réservé aux administrateurs |
+| [0018](0018-interface-sans-droits.md) | Dans une appli élevée, l'interface tourne sans droits et un processus élevé à part agit |
+| [0019](0019-lectures-hors-du-journal.md) | Les lectures du processus élevé ne vont pas au journal |
+| [0020](0020-bibliotheques-livrees.md) | Une appli élevée en permanence peut livrer des bibliothèques déclarées |
+| [0021](0021-fichiers-du-socle-par-la-montee.md) | Les fichiers du socle commun arrivent par la PR de montée |
