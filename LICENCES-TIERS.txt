@@ -50,7 +50,7 @@ Crates Rust compilées dans l'exe (dont Tauri : tauri, wry, tao…)
                  origine contrôlées par cargo deny (deny.toml) à chaque passage des tests
 
 [généré par tools\licences-rust.ps1 : ne pas modifier à la main]
-Cargo.lock (SHA-256, fins de ligne LF) : 2e165579abcd89f075203f1a8ed32d2fd437a6fda028bee454996f4b470fe601
+Cargo.lock (SHA-256, fins de ligne LF) : 504fa0e524a9e2020d67277bfb8aec86440ed9fd1fa7bfa647df475f3a9fef5c
 
 adler2 2.0.1
   Source  : https://github.com/oyvindln/adler2
@@ -82,7 +82,7 @@ arc-swap 1.9.5
 aria-appli 0.1.0
   Source  : https://crates.io/crates/aria-appli
   Licence : MIT
-aria-coeur 2.22.0
+aria-coeur 2.23.0
   Source  : https://crates.io/crates/aria-coeur
   Licence : MIT
 arrayvec 0.7.9
@@ -6621,7 +6621,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 
-MIT License, pour : aria-coeur 2.22.0, aria-appli 0.1.0, brotli-decompressor 6.3.2, chrono 0.4.45, dpi 0.1.2, enum-assoc 1.4.2, iroh-base 1.7.0, iroh-dns 1.7.0, iroh-metrics-derive 1.0.1, iroh-relay 1.7.0, iroh 1.6.0, n0-error-macros 1.0.3, netwatch 0.20.3, tauri-plugin-single-instance 2.5.5, webview2-com-macros 0.8.1, webview2-com-sys 0.39.1, webview2-com 0.39.1, windows-collections 0.3.2, windows-core 0.62.2, windows-future 0.3.2, windows-implement 0.60.2, windows-interface 0.59.3, windows-link 0.101.0, windows-link 0.2.1, windows-numerics 0.3.1, windows-registry 0.101.0, windows-result 0.101.0, windows-result 0.4.1, windows-strings 0.101.0, windows-strings 0.5.1, windows-sys 0.61.2, windows-threading 0.2.1, windows-version 0.1.7, windows 0.62.2
+MIT License, pour : aria-coeur 2.23.0, aria-appli 0.1.0, brotli-decompressor 6.3.2, chrono 0.4.45, dpi 0.1.2, enum-assoc 1.4.2, iroh-base 1.7.0, iroh-dns 1.7.0, iroh-metrics-derive 1.0.1, iroh-relay 1.7.0, iroh 1.6.0, n0-error-macros 1.0.3, netwatch 0.20.3, tauri-plugin-single-instance 2.5.5, webview2-com-macros 0.8.1, webview2-com-sys 0.39.1, webview2-com 0.39.1, windows-collections 0.3.2, windows-core 0.62.2, windows-future 0.3.2, windows-implement 0.60.2, windows-interface 0.59.3, windows-link 0.101.0, windows-link 0.2.1, windows-numerics 0.3.1, windows-registry 0.101.0, windows-result 0.101.0, windows-result 0.4.1, windows-strings 0.101.0, windows-strings 0.5.1, windows-sys 0.61.2, windows-threading 0.2.1, windows-version 0.1.7, windows 0.62.2
 
 MIT License
 
